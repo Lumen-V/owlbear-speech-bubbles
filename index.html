@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Speech Bubbles — Owlbear Rodeo</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="header">
+        <div class="header-title">
+          <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Речь персонажа</span>
+        </div>
+        <label class="toggle-all" title="Показывать также реквизит и транспорт">
+          <input type="checkbox" id="include-all-tokens" />
+          <span>Все токены</span>
+        </label>
+      </header>
+
+      <div id="scene-warning" class="warning hidden">
+        Откройте сцену в Owlbear Rodeo, чтобы отправлять реплики.
+      </div>
+
+      <section class="character-section">
+        <div class="character-preview" id="character-preview">
+          <div class="avatar-placeholder" id="avatar-wrap">?</div>
+          <div class="character-select-wrap">
+            <select id="character-select" aria-label="Выбор персонажа"></select>
+            <span class="hint" id="selection-hint">Можно также кликнуть токен на карте</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="message-section">
+        <textarea
+          id="message-input"
+          rows="3"
+          maxlength="240"
+          placeholder="Что говорит персонаж? (Enter — отправить, Shift+Enter — перенос)"
+        ></textarea>
+
+        <div class="controls-row">
+          <div class="style-pills" id="style-pills" role="radiogroup" aria-label="Стиль облачка">
+            <button type="button" class="pill active" data-style="speech" title="Обычная речь">Речь</button>
+            <button type="button" class="pill" data-style="whisper" title="Шёпот">Шёпот</button>
+            <button type="button" class="pill" data-style="shout" title="Крик">Крик</button>
+            <button type="button" class="pill" data-style="thought" title="Мысли">Мысли</button>
+          </div>
+        </div>
+
+        <div class="options-row">
+          <label class="duration-label">
+            <span>Время:</span>
+            <select id="duration-select">
+              <option value="4000">4 сек</option>
+              <option value="6000" selected>6 сек</option>
+              <option value="10000">10 сек</option>
+              <option value="15000">15 сек</option>
+            </select>
+          </label>
+
+          <label class="checkbox-label">
+            <input type="checkbox" id="show-name" />
+            <span>Имя в тексте</span>
+          </label>
+        </div>
+
+        <button type="button" id="send-btn" class="send-btn" disabled>
+          Сказать
+        </button>
+      </section>
+
+      <section class="active-section" id="active-section">
+        <div class="active-header">
+          <span>Активные облачка</span>
+          <button type="button" id="clear-all-btn" class="link-btn hidden">Убрать все</button>
+        </div>
+        <ul id="active-list" class="active-list"></ul>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
