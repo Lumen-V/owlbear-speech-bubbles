@@ -20,7 +20,7 @@ A lightweight **Owlbear Rodeo 2.0** extension that lets GMs and players speak in
 1. Sign in to [Owlbear Rodeo](https://www.owlbear.rodeo).
 2. Open **Profile → Extensions** and click **`+`** to add a custom extension.
 3. Paste the manifest URL:
-   - **GitHub Pages**: `https://<your-username>.github.io/<repo-name>/manifest.json`
+   - **GitHub Pages** (ready to paste): `https://Lumen-V.github.io/owlbear-speech-bubbles/manifest.json`
    - **Local dev server**: `http://localhost:5173/manifest.json`
 4. Enable **Speech Bubbles** in your room and refresh the page.
 
@@ -49,7 +49,7 @@ npm run build    # type-checks and builds production bundle into dist/
 1. Войдите в аккаунт на [owlbear.rodeo](https://www.owlbear.rodeo).
 2. Откройте **Profile → Extensions** и нажмите **`+`** для добавления своего расширения.
 3. Вставьте ссылку на `manifest.json`:
-   - **GitHub Pages**: `https://<ваш-логин>.github.io/<имя-репозитория>/manifest.json`
+   - **GitHub Pages** (готовая ссылка для вставки): `https://Lumen-V.github.io/owlbear-speech-bubbles/manifest.json`
    - **Локально**: `http://localhost:5173/manifest.json`
 4. Включите **Speech Bubbles** в нужной комнате и обновите вкладку.
 
