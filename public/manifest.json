@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "manifest_version": 1,
   "description": "Пишите реплики от имени персонажей — над токеном появится временное облачко с текстом.",
-  "icon": "./icon.svg",
+  "icon": "/icon.svg",
   "action": {
     "title": "Облачка речи",
-    "icon": "./icon.svg",
-    "popover": "./",
+    "icon": "/icon.svg",
+    "popover": "/",
     "height": 460,
     "width": 340
   }
