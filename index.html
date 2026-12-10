@@ -12,12 +12,15 @@
           <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
-          <span>Речь персонажа</span>
+          <span id="app-title">Речь персонажа</span>
         </div>
-        <label class="toggle-all" title="Показывать также реквизит и транспорт">
-          <input type="checkbox" id="include-all-tokens" />
-          <span>Все токены</span>
-        </label>
+        <div class="header-actions">
+          <label class="toggle-all" id="all-tokens-label">
+            <input type="checkbox" id="include-all-tokens" />
+            <span id="all-tokens-text">Все токены</span>
+          </label>
+          <button type="button" id="lang-btn" class="lang-btn" title="Switch language / Сменить язык">EN</button>
+        </div>
       </header>
 
       <div id="scene-warning" class="warning hidden">
@@ -28,7 +31,7 @@
         <div class="character-preview" id="character-preview">
           <div class="avatar-placeholder" id="avatar-wrap">?</div>
           <div class="character-select-wrap">
-            <select id="character-select" aria-label="Выбор персонажа"></select>
+            <select id="character-select" aria-label="Character"></select>
             <span class="hint" id="selection-hint">Можно также кликнуть токен на карте</span>
           </div>
         </div>
@@ -42,30 +45,53 @@
           placeholder="Что говорит персонаж? (Enter — отправить, Shift+Enter — перенос)"
         ></textarea>
 
-        <div class="controls-row">
-          <div class="style-pills" id="style-pills" role="radiogroup" aria-label="Стиль облачка">
-            <button type="button" class="pill active" data-style="speech" title="Обычная речь">Речь</button>
-            <button type="button" class="pill" data-style="whisper" title="Шёпот">Шёпот</button>
-            <button type="button" class="pill" data-style="shout" title="Крик">Крик</button>
-            <button type="button" class="pill" data-style="thought" title="Мысли">Мысли</button>
-          </div>
+        <div class="style-pills" id="style-pills" role="radiogroup">
+          <button type="button" class="pill active" data-style="speech">Речь</button>
+          <button type="button" class="pill" data-style="whisper">Шёпот</button>
+          <button type="button" class="pill" data-style="shout">Крик</button>
+          <button type="button" class="pill" data-style="thought">Мысли</button>
         </div>
 
         <div class="options-row">
           <label class="duration-label">
-            <span>Время:</span>
+            <span id="duration-text">Время:</span>
             <select id="duration-select">
-              <option value="4000">4 сек</option>
-              <option value="6000" selected>6 сек</option>
-              <option value="10000">10 сек</option>
-              <option value="15000">15 сек</option>
+              <option value="4000">4</option>
+              <option value="6000" selected>6</option>
+              <option value="10000">10</option>
+              <option value="15000">15</option>
             </select>
           </label>
 
           <label class="checkbox-label">
             <input type="checkbox" id="show-name" />
-            <span>Имя в тексте</span>
+            <span id="show-name-text">Имя в тексте</span>
           </label>
+        </div>
+
+        <div class="distance-card">
+          <div class="distance-top">
+            <label class="checkbox-label">
+              <input type="checkbox" id="distance-enabled" checked />
+              <span id="distance-toggle-text">Слышимость по клеткам</span>
+            </label>
+          </div>
+          <div class="distance-inputs" id="distance-inputs">
+            <label class="num-field">
+              <span id="distance-clear-text">Чётко до</span>
+              <input type="number" id="distance-clear" min="0" max="200" value="8" />
+              <span class="unit" data-unit>кл.</span>
+            </label>
+            <label class="num-field">
+              <span id="distance-max-text">Макс.</span>
+              <input type="number" id="distance-max" min="1" max="300" value="16" />
+              <span class="unit" data-unit>кл.</span>
+            </label>
+          </div>
+          <div class="listener-row" id="listener-row">
+            <span id="listener-label">Слушатель:</span>
+            <select id="listener-select"></select>
+          </div>
         </div>
 
         <button type="button" id="send-btn" class="send-btn" disabled>
@@ -75,7 +101,7 @@
 
       <section class="active-section" id="active-section">
         <div class="active-header">
-          <span>Активные облачка</span>
+          <span id="active-header-text">Активные облачка</span>
           <button type="button" id="clear-all-btn" class="link-btn hidden">Убрать все</button>
         </div>
         <ul id="active-list" class="active-list"></ul>

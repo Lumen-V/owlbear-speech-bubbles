@@ -1,9 +1,36 @@
-import OBR, { buildLabel, isImage, Item, Label } from "@owlbear-rodeo/sdk";
+import OBR, {
+  buildLabel,
+  isImage,
+  Item,
+  Label,
+  Vector2,
+} from "@owlbear-rodeo/sdk";
 
 export const EXTENSION_ID = "com.owlbear.speech-bubbles";
 export const BUBBLE_META_KEY = `${EXTENSION_ID}/bubble`;
+export const CHANNEL_SAY = `${EXTENSION_ID}/say`;
+export const CHANNEL_DISMISS = `${EXTENSION_ID}/dismiss`;
+export const CHANNEL_CLEAR = `${EXTENSION_ID}/clear`;
 
 export type BubbleStylePreset = "speech" | "whisper" | "shout" | "thought";
+
+export interface DistanceConfig {
+  enabled: boolean;
+  clearCells: number;
+  maxCells: number;
+}
+
+export interface SpeechBroadcastPayload {
+  bubbleId: string;
+  tokenId: string;
+  tokenName: string;
+  senderPlayerId: string;
+  rawText: string;
+  preset: BubbleStylePreset;
+  durationMs: number;
+  showName: boolean;
+  distance: DistanceConfig;
+}
 
 export interface BubbleMetadata {
   tokenId: string;
@@ -11,6 +38,16 @@ export interface BubbleMetadata {
   previewText: string;
   expiresAt: number;
 }
+
+export const DEFAULT_PRESET_RANGES: Record<
+  BubbleStylePreset,
+  { clear: number; max: number }
+> = {
+  speech: { clear: 8, max: 16 },
+  whisper: { clear: 3, max: 6 },
+  shout: { clear: 18, max: 35 },
+  thought: { clear: 2, max: 4 },
+};
 
 interface StyleConfig {
   backgroundColor: string;
@@ -66,16 +103,26 @@ const STYLE_PRESETS: Record<BubbleStylePreset, StyleConfig> = {
   },
 };
 
-const activeTimers = new Map<string, number>();
+interface ActiveAnimation {
+  intervalId?: number;
+  fadeOutTimer?: number;
+  fadeOutInterval?: number;
+  tokenId: string;
+}
 
-export function getTokenDisplayName(item: Item): string {
+const activeAnimations = new Map<string, ActiveAnimation>();
+
+export function getTokenDisplayName(
+  item: Item,
+  fallback = "Unnamed token"
+): string {
   if (isImage(item) && item.text?.plainText?.trim()) {
     return item.text.plainText.trim();
   }
   if (item.name?.trim()) {
     return item.name.trim();
   }
-  return "Безымянный токен";
+  return fallback;
 }
 
 function wrapText(text: string, maxCharsPerLine = 32): string {
@@ -108,6 +155,44 @@ function wrapText(text: string, maxCharsPerLine = 32): string {
   return lines.join("\n");
 }
 
+function hashSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Replaces a portion of letters/digits with '#' deterministically,
+ * keeping spaces, newlines, and punctuation intact.
+ */
+export function garbleText(
+  text: string,
+  ratio: number,
+  seedStr: string
+): string {
+  const clamped = Math.max(0, Math.min(0.9, ratio));
+  if (clamped <= 0) return text;
+
+  let seed = hashSeed(seedStr);
+  const chars = Array.from(text);
+
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (/[\p{L}\p{N}]/u.test(ch)) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const roll = seed / 4294967296;
+      if (roll < clamped) {
+        chars[i] = "#";
+      }
+    }
+  }
+
+  return chars.join("");
+}
+
 function formatBubbleText(
   rawText: string,
   preset: BubbleStylePreset,
@@ -137,53 +222,40 @@ export function getBubbleMetadata(item: Item): BubbleMetadata | null {
   return null;
 }
 
-export function scheduleRemoval(bubbleId: string, delayMs: number): void {
-  const existing = activeTimers.get(bubbleId);
-  if (existing !== undefined) {
-    window.clearTimeout(existing);
-  }
-
-  const timeoutId = window.setTimeout(async () => {
-    activeTimers.delete(bubbleId);
-    try {
-      await OBR.scene.items.deleteItems([bubbleId]);
-    } catch {
-      // Scene might have changed or item already deleted
-    }
-  }, Math.max(0, delayMs));
-
-  activeTimers.set(bubbleId, timeoutId);
+function cancelAnimation(bubbleId: string): void {
+  const anim = activeAnimations.get(bubbleId);
+  if (!anim) return;
+  if (anim.intervalId !== undefined) window.clearInterval(anim.intervalId);
+  if (anim.fadeOutTimer !== undefined) window.clearTimeout(anim.fadeOutTimer);
+  if (anim.fadeOutInterval !== undefined) window.clearInterval(anim.fadeOutInterval);
+  activeAnimations.delete(bubbleId);
 }
 
-export async function removeBubble(bubbleId: string): Promise<void> {
-  const existing = activeTimers.get(bubbleId);
-  if (existing !== undefined) {
-    window.clearTimeout(existing);
-    activeTimers.delete(bubbleId);
+export async function removeLocalBubble(bubbleId: string): Promise<void> {
+  cancelAnimation(bubbleId);
+  try {
+    await OBR.scene.local.deleteItems([bubbleId]);
+  } catch {
+    // ignore if already deleted or scene closed
   }
-  await OBR.scene.items.deleteItems([bubbleId]);
 }
 
-export async function clearAllBubbles(): Promise<void> {
-  const items = await OBR.scene.items.getItems(
+export async function clearAllLocalBubbles(): Promise<void> {
+  for (const id of Array.from(activeAnimations.keys())) {
+    cancelAnimation(id);
+  }
+  const items = await OBR.scene.local.getItems(
     (item) => getBubbleMetadata(item) !== null
   );
-  const ids = items.map((item) => item.id);
-  for (const id of ids) {
-    const timer = activeTimers.get(id);
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
-      activeTimers.delete(id);
-    }
-  }
-  if (ids.length > 0) {
-    await OBR.scene.items.deleteItems(ids);
+  if (items.length > 0) {
+    await OBR.scene.local.deleteItems(items.map((i) => i.id));
   }
 }
 
-export async function pruneAndRescheduleBubbles(): Promise<Label[]> {
-  const items = await OBR.scene.items.getItems<Label>(
-    (item): item is Label => item.type === "LABEL" && getBubbleMetadata(item) !== null
+export async function pruneExpiredLocalBubbles(): Promise<Label[]> {
+  const items = await OBR.scene.local.getItems<Label>(
+    (item): item is Label =>
+      item.type === "LABEL" && getBubbleMetadata(item) !== null
   );
   const now = Date.now();
   const expiredIds: string[] = [];
@@ -196,77 +268,153 @@ export async function pruneAndRescheduleBubbles(): Promise<Label[]> {
       expiredIds.push(item.id);
     } else {
       active.push(item);
-      if (!activeTimers.has(item.id)) {
-        scheduleRemoval(item.id, meta.expiresAt - now);
-      }
     }
   }
 
   if (expiredIds.length > 0) {
-    await OBR.scene.items.deleteItems(expiredIds);
+    for (const id of expiredIds) cancelAnimation(id);
+    await OBR.scene.local.deleteItems(expiredIds);
   }
 
   return active;
 }
 
-export async function spawnSpeechBubble(params: {
-  token: Item;
-  text: string;
-  preset: BubbleStylePreset;
-  durationMs: number;
-  showName: boolean;
-}): Promise<void> {
-  const { token, text, preset, durationMs, showName } = params;
-  const tokenName = getTokenDisplayName(token);
+async function resolveListenerText(
+  payload: SpeechBroadcastPayload,
+  speakerPos: Vector2,
+  listenerTokenId: string | null
+): Promise<string | null> {
+  const { rawText, distance, senderPlayerId, bubbleId } = payload;
+  if (!distance.enabled) return rawText;
 
-  // Remove any existing speech bubble attached to this token
-  const existing = await OBR.scene.items.getItems((item) => {
-    const meta = getBubbleMetadata(item);
-    return meta?.tokenId === token.id;
-  });
-  if (existing.length > 0) {
-    for (const old of existing) {
-      const timer = activeTimers.get(old.id);
-      if (timer !== undefined) {
-        window.clearTimeout(timer);
-        activeTimers.delete(old.id);
-      }
-    }
-    await OBR.scene.items.deleteItems(existing.map((i) => i.id));
+  const [role, myPlayerId] = await Promise.all([
+    OBR.player.getRole(),
+    OBR.player.getId(),
+  ]);
+
+  // GM and the player who sent the message always hear clearly
+  if (role === "GM" || myPlayerId === senderPlayerId) {
+    return rawText;
   }
 
-  const bounds = await OBR.scene.items.getItemBounds([token.id]);
-  const style = STYLE_PRESETS[preset];
-  const formattedText = formatBubbleText(
-    text,
-    preset,
-    showName ? tokenName : undefined
+  // Find listener tokens on the scene
+  const sceneItems = await OBR.scene.items.getItems(isImage);
+  let listenerTokens: Item[] = [];
+
+  if (listenerTokenId) {
+    const picked = sceneItems.find((i) => i.id === listenerTokenId);
+    if (picked) listenerTokens = [picked];
+  }
+
+  if (listenerTokens.length === 0) {
+    listenerTokens = sceneItems.filter(
+      (i) =>
+        (i.layer === "CHARACTER" || i.layer === "MOUNT") &&
+        i.createdUserId === myPlayerId
+    );
+  }
+
+  // If the player has no character tokens on the map, let them hear normally
+  if (listenerTokens.length === 0) {
+    return rawText;
+  }
+
+  let minDistance = Infinity;
+  for (const lt of listenerTokens) {
+    if (lt.id === payload.tokenId) {
+      minDistance = 0;
+      break;
+    }
+    const bounds = await OBR.scene.items.getItemBounds([lt.id]);
+    const dist = await OBR.scene.grid.getDistance(speakerPos, bounds.center);
+    if (dist < minDistance) minDistance = dist;
+  }
+
+  if (minDistance <= distance.clearCells) {
+    return rawText;
+  }
+
+  if (minDistance > distance.maxCells) {
+    return null;
+  }
+
+  const span = Math.max(1, distance.maxCells - distance.clearCells);
+  const progress = (minDistance - distance.clearCells) / span;
+  const garbleRatio = 0.25 + progress * 0.55; // 25% .. 80% '#'
+  return garbleText(rawText, garbleRatio, bubbleId);
+}
+
+export async function renderReceivedSpeechBubble(
+  payload: SpeechBroadcastPayload,
+  listenerTokenId: string | null,
+  bubbleLabelPrefix = "Speech"
+): Promise<void> {
+  const ready = await OBR.scene.isReady();
+  if (!ready) return;
+
+  const speakerItems = await OBR.scene.items.getItems(
+    (item) => item.id === payload.tokenId
+  );
+  const speaker = speakerItems[0];
+  if (!speaker) return;
+
+  const bounds = await OBR.scene.items.getItemBounds([speaker.id]);
+  const heardText = await resolveListenerText(
+    payload,
+    bounds.center,
+    listenerTokenId
   );
 
-  const bubbleId = crypto.randomUUID();
+  // Too far away to hear anything
+  if (heardText === null) return;
+
+  // Remove any previous local bubble on this same token
+  for (const [existingId, anim] of activeAnimations.entries()) {
+    if (anim.tokenId === payload.tokenId) {
+      await removeLocalBubble(existingId);
+    }
+  }
+  const existingLocal = await OBR.scene.local.getItems((item) => {
+    const meta = getBubbleMetadata(item);
+    return meta?.tokenId === payload.tokenId;
+  });
+  if (existingLocal.length > 0) {
+    await OBR.scene.local.deleteItems(existingLocal.map((i) => i.id));
+  }
+
+  const style = STYLE_PRESETS[payload.preset];
+  const fullFormatted = formatBubbleText(
+    heardText,
+    payload.preset,
+    payload.showName ? payload.tokenName : undefined
+  );
+  const chars = Array.from(fullFormatted);
+  const initialChars = chars.slice(0, Math.min(2, chars.length)).join("");
+
   const metadata: BubbleMetadata = {
-    tokenId: token.id,
-    tokenName,
-    previewText: text.trim(),
-    expiresAt: Date.now() + durationMs,
+    tokenId: payload.tokenId,
+    tokenName: payload.tokenName,
+    previewText: heardText.trim(),
+    expiresAt: Date.now() + payload.durationMs,
   };
 
   const label = buildLabel()
-    .id(bubbleId)
-    .name(`Речь: ${tokenName}`)
-    .plainText(formattedText)
+    .id(payload.bubbleId)
+    .name(`${bubbleLabelPrefix}: ${payload.tokenName}`)
+    .plainText(initialChars)
     .position({
       x: bounds.center.x,
       y: bounds.min.y - 12,
     })
-    .attachedTo(token.id)
+    .attachedTo(payload.tokenId)
     .disableAttachmentBehavior(["ROTATION", "SCALE"])
     .layer("TEXT")
     .locked(true)
     .disableHit(true)
     .backgroundColor(style.backgroundColor)
-    .backgroundOpacity(style.backgroundOpacity)
+    .backgroundOpacity(0.1)
     .fillColor(style.fillColor)
+    .fillOpacity(0.1)
     .fontSize(style.fontSize)
     .fontWeight(style.fontWeight)
     .padding(10)
@@ -281,6 +429,111 @@ export async function spawnSpeechBubble(params: {
     })
     .build();
 
-  await OBR.scene.items.addItems([label]);
-  scheduleRemoval(bubbleId, durationMs);
+  await OBR.scene.local.addItems([label]);
+
+  const animState: ActiveAnimation = { tokenId: payload.tokenId };
+  activeAnimations.set(payload.bubbleId, animState);
+
+  // Live typewriter + fade-in animation
+  const tickMs = 30;
+  const fadeInMs = 240;
+  const typeDurationMs = Math.min(1500, Math.max(240, chars.length * 26));
+  const startTime = Date.now();
+
+  animState.intervalId = window.setInterval(() => {
+    const elapsed = Date.now() - startTime;
+    const fadeProgress = Math.min(1, elapsed / fadeInMs);
+    const typeProgress = Math.min(1, elapsed / typeDurationMs);
+    const charCount = Math.max(1, Math.ceil(typeProgress * chars.length));
+    const currentText = chars.slice(0, charCount).join("");
+
+    void OBR.scene.local.updateItems<Label>(
+      [payload.bubbleId],
+      (draft) => {
+        for (const item of draft) {
+          item.text.plainText = currentText;
+          item.style.backgroundOpacity =
+            style.backgroundOpacity * fadeProgress;
+          item.text.style.fillOpacity = fadeProgress;
+        }
+      },
+      true
+    );
+
+    if (fadeProgress >= 1 && typeProgress >= 1) {
+      if (animState.intervalId !== undefined) {
+        window.clearInterval(animState.intervalId);
+        animState.intervalId = undefined;
+      }
+    }
+  }, tickMs);
+
+  // Schedule smooth fade-out and removal
+  const fadeOutDurationMs = 320;
+  const fadeOutDelay = Math.max(
+    typeDurationMs + 200,
+    payload.durationMs - fadeOutDurationMs
+  );
+
+  animState.fadeOutTimer = window.setTimeout(() => {
+    const fadeStart = Date.now();
+    animState.fadeOutInterval = window.setInterval(() => {
+      const elapsed = Date.now() - fadeStart;
+      const remaining = Math.max(0, 1 - elapsed / fadeOutDurationMs);
+
+      void OBR.scene.local.updateItems<Label>(
+        [payload.bubbleId],
+        (draft) => {
+          for (const item of draft) {
+            item.style.backgroundOpacity =
+              style.backgroundOpacity * remaining;
+            item.text.style.fillOpacity = remaining;
+          }
+        },
+        true
+      );
+
+      if (remaining <= 0) {
+        void removeLocalBubble(payload.bubbleId);
+      }
+    }, tickMs);
+  }, fadeOutDelay);
+}
+
+export async function broadcastSpeechBubble(params: {
+  token: Item;
+  text: string;
+  preset: BubbleStylePreset;
+  durationMs: number;
+  showName: boolean;
+  distance: DistanceConfig;
+}): Promise<void> {
+  const senderPlayerId = await OBR.player.getId();
+  const payload: SpeechBroadcastPayload = {
+    bubbleId: crypto.randomUUID(),
+    tokenId: params.token.id,
+    tokenName: getTokenDisplayName(params.token),
+    senderPlayerId,
+    rawText: params.text.trim(),
+    preset: params.preset,
+    durationMs: params.durationMs,
+    showName: params.showName,
+    distance: params.distance,
+  };
+
+  await OBR.broadcast.sendMessage(CHANNEL_SAY, payload, {
+    destination: "ALL",
+  });
+}
+
+export async function broadcastDismissBubble(bubbleId: string): Promise<void> {
+  await OBR.broadcast.sendMessage(
+    CHANNEL_DISMISS,
+    { bubbleId },
+    { destination: "ALL" }
+  );
+}
+
+export async function broadcastClearAll(): Promise<void> {
+  await OBR.broadcast.sendMessage(CHANNEL_CLEAR, {}, { destination: "ALL" });
 }

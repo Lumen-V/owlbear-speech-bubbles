@@ -1,14 +1,14 @@
 {
   "name": "Speech Bubbles",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "manifest_version": 1,
-  "description": "Пишите реплики от имени персонажей — над токеном появится временное облачко с текстом.",
+  "description": "In-character speech bubbles with distance-based hearing and live typing animations.",
   "icon": "/icon.svg",
   "action": {
-    "title": "Облачка речи",
+    "title": "Speech Bubbles",
     "icon": "/icon.svg",
     "popover": "/",
-    "height": 460,
-    "width": 340
+    "height": 540,
+    "width": 350
   }
 }

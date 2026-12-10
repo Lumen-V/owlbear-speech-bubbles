@@ -13,6 +13,9 @@ A lightweight **Owlbear Rodeo 2.0** extension that lets GMs and players speak in
 - **Character selection**: lists tokens on the scene (`CHARACTER` / `MOUNT` layers, with an optional toggle for `PROP`), automatically syncs with the token selected on the map, and adds a **"Сказать от имени…"** right-click context menu action on tokens.
 - **Native speech bubbles (`buildLabel`)**: spawns a rounded label with a pointer directly above the token, attached to it (`attachedTo`) so it moves with the token without rotating or scaling.
 - **4 styles**: Speech, Whisper, Shout, and Thought, plus an optional character name prefix.
+- **Distance-based hearing (grid cells)**: configurable **Clear** and **Max** cell ranges per bubble (with automatic defaults per style). Listeners beyond the clear range see muffled text with `#` replacing random letters; listeners beyond max range do not see the bubble at all (GMs always hear clearly).
+- **Live animations**: smooth fade-in, live character-by-character typing effect, and fade-out before removal.
+- **Bilingual UI (EN / RU)**: instant language switcher in the header.
 - **Auto-dismissal**: configurable duration (`4s`, `6s`, `10s`, `15s`), automatic replacement of the previous bubble on the same token, and an active bubbles list for manual dismissal.
 - **Theme sync**: adapts to Owlbear Rodeo's Light/Dark theme.
 
@@ -42,6 +45,9 @@ npm run build    # type-checks and builds production bundle into dist/
 - **Выбор персонажа**: список токенов со сцены (слои `CHARACTER` и `MOUNT`, с галочкой «Все токены» для `PROP`), автоматическая привязка к выделенному на карте токену и пункт **«Сказать от имени…»** в контекстном меню по правому клику.
 - **Нативные облачка (`buildLabel`)**: появляются над верхней границей токена, двигаются вместе с ним (`attachedTo`), не вращаются и не масштабируются, защищены от случайного перетаскивания.
 - **4 стиля**: Обычная речь, Шёпот, Крик, Мысли + опция «Имя в тексте».
+- **Слышимость по клеткам**: настраиваемые пороги **Чётко до** и **Макс.** в клетках сетки (с автоподстановкой для каждого стиля). На средней дистанции часть букв заменяется на `#`, а дальше максимальной дистанции облачко вообще не появляется (мастер всегда слышит всё).
+- **Живая анимация**: плавное появление, эффект постепенного набора текста в реальном времени и плавное исчезновение.
+- **Двуязычный интерфейс (RU / EN)**: мгновенное переключение языка в шапке.
 - **Таймер исчезновения**: `4`, `6`, `10` или `15` секунд, замена предыдущего облачка того же токена и список активных облачков для ручного удаления.
 - **Поддержка тем**: автоматически подстраивается под светлую и тёмную тему Owlbear Rodeo.
 
