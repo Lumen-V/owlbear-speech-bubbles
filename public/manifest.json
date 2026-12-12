@@ -1,6 +1,6 @@
 {
   "name": "Speech Bubbles",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "manifest_version": 1,
   "description": "In-character speech bubbles with distance hearing, live typing animations, archetype macros, and multi-NPC dialogue scripts.",
   "icon": "/icon.svg",
