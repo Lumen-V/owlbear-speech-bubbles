@@ -9,10 +9,19 @@ import OBR, {
 export const EXTENSION_ID = "com.owlbear.speech-bubbles";
 export const BUBBLE_META_KEY = `${EXTENSION_ID}/bubble`;
 export const CHANNEL_SAY = `${EXTENSION_ID}/say`;
+export const CHANNEL_TYPING = `${EXTENSION_ID}/typing`;
 export const CHANNEL_DISMISS = `${EXTENSION_ID}/dismiss`;
 export const CHANNEL_CLEAR = `${EXTENSION_ID}/clear`;
 
 export type BubbleStylePreset = "speech" | "whisper" | "shout" | "thought";
+export type BubbleColorTheme = "default" | "gold" | "emerald" | "sapphire" | "crimson";
+
+export interface TypingBroadcastPayload {
+  tokenId: string;
+  tokenName: string;
+  senderPlayerId: string;
+  active: boolean;
+}
 
 export interface DistanceConfig {
   enabled: boolean;
@@ -27,10 +36,21 @@ export interface SpeechBroadcastPayload {
   senderPlayerId: string;
   rawText: string;
   preset: BubbleStylePreset;
+  colorTheme?: BubbleColorTheme;
   durationMs: number;
   showName: boolean;
   distance: DistanceConfig;
 }
+
+const COLOR_THEME_OVERRIDES: Record<
+  Exclude<BubbleColorTheme, "default">,
+  { backgroundColor: string; fillColor: string }
+> = {
+  gold: { backgroundColor: "#fef3c7", fillColor: "#451a03" },
+  emerald: { backgroundColor: "#d1fae5", fillColor: "#064e3b" },
+  sapphire: { backgroundColor: "#dbeafe", fillColor: "#1e3a8a" },
+  crimson: { backgroundColor: "#fee2e2", fillColor: "#7f1d1d" },
+};
 
 export interface BubbleMetadata {
   tokenId: string;
@@ -111,6 +131,90 @@ interface ActiveAnimation {
 }
 
 const activeAnimations = new Map<string, ActiveAnimation>();
+const typingTimers = new Map<string, number>();
+
+export async function renderTypingIndicator(
+  payload: TypingBroadcastPayload
+): Promise<void> {
+  const ready = await OBR.scene.isReady();
+  if (!ready) return;
+
+  const typingId = `${EXTENSION_ID}/typing-${payload.tokenId}`;
+  const prevTimer = typingTimers.get(typingId);
+  if (prevTimer !== undefined) {
+    window.clearTimeout(prevTimer);
+    typingTimers.delete(typingId);
+  }
+
+  if (!payload.active) {
+    try {
+      await OBR.scene.local.deleteItems([typingId]);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+
+  for (const anim of activeAnimations.values()) {
+    if (anim.tokenId === payload.tokenId) return;
+  }
+
+  const speakers = await OBR.scene.items.getItems(
+    (item) => item.id === payload.tokenId
+  );
+  const speaker = speakers[0];
+  if (!speaker) return;
+
+  const bounds = await OBR.scene.items.getItemBounds([speaker.id]);
+  const existing = await OBR.scene.local.getItems((i) => i.id === typingId);
+  if (existing.length === 0) {
+    const label = buildLabel()
+      .id(typingId)
+      .name("Typing")
+      .plainText("...")
+      .position({ x: bounds.center.x, y: bounds.min.y - 12 })
+      .attachedTo(payload.tokenId)
+      .disableAttachmentBehavior(["ROTATION", "SCALE"])
+      .layer("TEXT")
+      .locked(true)
+      .disableHit(true)
+      .backgroundColor("#1f2937")
+      .backgroundOpacity(0.82)
+      .fillColor("#f3f4f6")
+      .fontSize(15)
+      .fontWeight(700)
+      .padding(6)
+      .cornerRadius(12)
+      .pointerDirection("DOWN")
+      .pointerWidth(10)
+      .pointerHeight(8)
+      .build();
+    await OBR.scene.local.addItems([label]);
+  }
+
+  const timeoutId = window.setTimeout(() => {
+    typingTimers.delete(typingId);
+    void OBR.scene.local.deleteItems([typingId]).catch(() => {});
+  }, 2600);
+  typingTimers.set(typingId, timeoutId);
+}
+
+export async function broadcastTyping(
+  tokenId: string,
+  tokenName: string,
+  active: boolean
+): Promise<void> {
+  const senderPlayerId = await OBR.player.getId();
+  const payload: TypingBroadcastPayload = {
+    tokenId,
+    tokenName,
+    senderPlayerId,
+    active,
+  };
+  await OBR.broadcast.sendMessage(CHANNEL_TYPING, payload, {
+    destination: "REMOTE",
+  });
+}
 
 export function getTokenDisplayName(
   item: Item,
@@ -348,15 +452,15 @@ export async function renderReceivedSpeechBubble(
   payload: SpeechBroadcastPayload,
   listenerTokenId: string | null,
   bubbleLabelPrefix = "Speech"
-): Promise<void> {
+): Promise<{ tokenName: string; heardText: string; preset: BubbleStylePreset } | null> {
   const ready = await OBR.scene.isReady();
-  if (!ready) return;
+  if (!ready) return null;
 
   const speakerItems = await OBR.scene.items.getItems(
     (item) => item.id === payload.tokenId
   );
   const speaker = speakerItems[0];
-  if (!speaker) return;
+  if (!speaker) return null;
 
   const bounds = await OBR.scene.items.getItemBounds([speaker.id]);
   const heardText = await resolveListenerText(
@@ -365,8 +469,17 @@ export async function renderReceivedSpeechBubble(
     listenerTokenId
   );
 
+  // Clear typing indicator if active
+  const typingId = `${EXTENSION_ID}/typing-${payload.tokenId}`;
+  const tTimer = typingTimers.get(typingId);
+  if (tTimer !== undefined) {
+    window.clearTimeout(tTimer);
+    typingTimers.delete(typingId);
+  }
+  await OBR.scene.local.deleteItems([typingId]).catch(() => {});
+
   // Too far away to hear anything
-  if (heardText === null) return;
+  if (heardText === null) return null;
 
   // Remove any previous local bubble on this same token
   for (const [existingId, anim] of activeAnimations.entries()) {
@@ -382,7 +495,12 @@ export async function renderReceivedSpeechBubble(
     await OBR.scene.local.deleteItems(existingLocal.map((i) => i.id));
   }
 
-  const style = STYLE_PRESETS[payload.preset];
+  const baseStyle = STYLE_PRESETS[payload.preset];
+  const colorOverride =
+    payload.colorTheme && payload.colorTheme !== "default"
+      ? COLOR_THEME_OVERRIDES[payload.colorTheme]
+      : null;
+  const style = colorOverride ? { ...baseStyle, ...colorOverride } : baseStyle;
   const fullFormatted = formatBubbleText(
     heardText,
     payload.preset,
@@ -498,12 +616,18 @@ export async function renderReceivedSpeechBubble(
       }
     }, tickMs);
   }, fadeOutDelay);
+  return {
+    tokenName: payload.tokenName,
+    heardText: heardText.trim(),
+    preset: payload.preset,
+  };
 }
 
 export async function broadcastSpeechBubble(params: {
   token: Item;
   text: string;
   preset: BubbleStylePreset;
+  colorTheme?: BubbleColorTheme;
   durationMs: number;
   showName: boolean;
   distance: DistanceConfig;
@@ -516,6 +640,7 @@ export async function broadcastSpeechBubble(params: {
     senderPlayerId,
     rawText: params.text.trim(),
     preset: params.preset,
+    colorTheme: params.colorTheme ?? "default",
     durationMs: params.durationMs,
     showName: params.showName,
     distance: params.distance,

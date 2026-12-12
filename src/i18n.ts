@@ -38,7 +38,11 @@ export interface Translations {
     chat: string;
     macros: string;
     dialogues: string;
+    log: string;
   };
+  logEmpty: string;
+  logClear: string;
+  bubbleColorLabel: string;
   macrosHint: string;
   customPackName: string;
   macroLabelPlaceholder: string;
@@ -94,7 +98,11 @@ const RU: Translations = {
     chat: "Чат",
     macros: "Макросы",
     dialogues: "Диалоги",
+    log: "Лог",
   },
+  logEmpty: "История реплик пока пуста.",
+  logClear: "Очистить лог",
+  bubbleColorLabel: "Цвет:",
   macrosHint: "Нажмите на фразу — выбранный персонаж сразу произнесёт её:",
   customPackName: "Свои",
   macroLabelPlaceholder: "Название (напр. Пароль)",
@@ -150,7 +158,11 @@ const EN: Translations = {
     chat: "Chat",
     macros: "Macros",
     dialogues: "Dialogues",
+    log: "Log",
   },
+  logEmpty: "Dialogue log is empty.",
+  logClear: "Clear log",
+  bubbleColorLabel: "Color:",
   macrosHint: "Click any phrase — the selected character speaks it immediately:",
   customPackName: "Custom",
   macroLabelPlaceholder: "Label (e.g. Password)",

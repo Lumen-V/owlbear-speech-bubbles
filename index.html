@@ -41,6 +41,7 @@
         <button type="button" class="tab-btn active" data-tab="chat" id="tab-chat">Чат</button>
         <button type="button" class="tab-btn" data-tab="macros" id="tab-macros">Макросы</button>
         <button type="button" class="tab-btn" data-tab="dialogues" id="tab-dialogues">Диалоги</button>
+        <button type="button" class="tab-btn" data-tab="log" id="tab-log">Лог</button>
       </nav>
 
       <!-- TAB 1: CHAT -->
@@ -58,6 +59,17 @@
             <button type="button" class="pill" data-style="whisper">Шёпот</button>
             <button type="button" class="pill" data-style="shout">Крик</button>
             <button type="button" class="pill" data-style="thought">Мысли</button>
+          </div>
+
+          <div class="color-row">
+            <span id="bubble-color-label" class="color-label">Цвет:</span>
+            <div class="color-dots" id="color-dots">
+              <button type="button" class="color-dot active" data-color="default" title="Default"></button>
+              <button type="button" class="color-dot dot-gold" data-color="gold" title="Gold"></button>
+              <button type="button" class="color-dot dot-emerald" data-color="emerald" title="Emerald"></button>
+              <button type="button" class="color-dot dot-sapphire" data-color="sapphire" title="Sapphire"></button>
+              <button type="button" class="color-dot dot-crimson" data-color="crimson" title="Crimson"></button>
+            </div>
           </div>
 
           <div class="options-row">
@@ -153,6 +165,16 @@
           </div>
           <div id="dialogue-progress" class="hint"></div>
         </div>
+      </div>
+
+      <!-- TAB 4: DIALOGUE LOG -->
+      <div id="panel-log" class="tab-panel hidden">
+        <div class="active-header">
+          <span id="log-header-text">Лог</span>
+          <button type="button" id="log-clear-btn" class="link-btn">Очистить лог</button>
+        </div>
+        <div id="log-empty" class="macros-hint"></div>
+        <ul id="log-list" class="log-list"></ul>
       </div>
     </div>
 

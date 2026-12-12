@@ -4,10 +4,13 @@ import {
   broadcastClearAll,
   broadcastDismissBubble,
   broadcastSpeechBubble,
+  broadcastTyping,
+  BubbleColorTheme,
   BubbleStylePreset,
   CHANNEL_CLEAR,
   CHANNEL_DISMISS,
   CHANNEL_SAY,
+  CHANNEL_TYPING,
   clearAllLocalBubbles,
   DEFAULT_PRESET_RANGES,
   EXTENSION_ID,
@@ -16,7 +19,9 @@ import {
   pruneExpiredLocalBubbles,
   removeLocalBubble,
   renderReceivedSpeechBubble,
+  renderTypingIndicator,
   SpeechBroadcastPayload,
+  TypingBroadcastPayload,
 } from "./bubbles";
 import {
   DialogueLine,
@@ -35,7 +40,14 @@ import {
   saveCustomMacros,
 } from "./macros";
 
-type TabId = "chat" | "macros" | "dialogues";
+type TabId = "chat" | "macros" | "dialogues" | "log";
+
+interface LogEntry {
+  time: string;
+  tokenName: string;
+  text: string;
+  preset: BubbleStylePreset;
+}
 
 const appTitleEl = document.getElementById("app-title") as HTMLSpanElement;
 const allTokensLabel = document.getElementById("all-tokens-label") as HTMLLabelElement;
@@ -51,12 +63,16 @@ const mainTabs = document.getElementById("main-tabs") as HTMLElement;
 const tabChat = document.getElementById("tab-chat") as HTMLButtonElement;
 const tabMacros = document.getElementById("tab-macros") as HTMLButtonElement;
 const tabDialogues = document.getElementById("tab-dialogues") as HTMLButtonElement;
+const tabLog = document.getElementById("tab-log") as HTMLButtonElement;
 const panelChat = document.getElementById("panel-chat") as HTMLDivElement;
 const panelMacros = document.getElementById("panel-macros") as HTMLDivElement;
 const panelDialogues = document.getElementById("panel-dialogues") as HTMLDivElement;
+const panelLog = document.getElementById("panel-log") as HTMLDivElement;
 
 const messageInput = document.getElementById("message-input") as HTMLTextAreaElement;
 const stylePills = document.getElementById("style-pills") as HTMLDivElement;
+const bubbleColorLabel = document.getElementById("bubble-color-label") as HTMLSpanElement;
+const colorDots = document.getElementById("color-dots") as HTMLDivElement;
 const durationText = document.getElementById("duration-text") as HTMLSpanElement;
 const durationSelect = document.getElementById("duration-select") as HTMLSelectElement;
 const showNameCheckbox = document.getElementById("show-name") as HTMLInputElement;
@@ -97,6 +113,11 @@ const dialogueNextBtn = document.getElementById("dialogue-next-btn") as HTMLButt
 const dialogueStopBtn = document.getElementById("dialogue-stop-btn") as HTMLButtonElement;
 const dialogueProgress = document.getElementById("dialogue-progress") as HTMLDivElement;
 
+const logHeaderText = document.getElementById("log-header-text") as HTMLSpanElement;
+const logClearBtn = document.getElementById("log-clear-btn") as HTMLButtonElement;
+const logEmpty = document.getElementById("log-empty") as HTMLDivElement;
+const logList = document.getElementById("log-list") as HTMLUListElement;
+
 const LISTENER_STORAGE_KEY = `${EXTENSION_ID}:listenerTokenId`;
 
 let currentLang: Lang = getInitialLang();
@@ -106,8 +127,11 @@ let tokens: Image[] = [];
 let selectedTokenId: string | null = null;
 let listenerTokenId: string | null = loadSavedListenerToken();
 let selectedStyle: BubbleStylePreset = "speech";
+let selectedColor: BubbleColorTheme = "default";
 let sceneReady = false;
 let currentSelection: string[] = [];
+let logEntries: LogEntry[] = [];
+let lastTypingSentAt = 0;
 
 let dialogues: DialogueScript[] = loadDialogues();
 let activeDialogueId: string | null = dialogues[0]?.id ?? null;
@@ -149,8 +173,47 @@ function setTab(tab: TabId): void {
   panelChat.classList.toggle("hidden", tab !== "chat");
   panelMacros.classList.toggle("hidden", tab !== "macros");
   panelDialogues.classList.toggle("hidden", tab !== "dialogues");
+  panelLog.classList.toggle("hidden", tab !== "log");
   if (tab === "macros") renderMacros();
   if (tab === "dialogues") renderDialogues();
+  if (tab === "log") renderLog();
+}
+
+function renderLog(): void {
+  const tr = t();
+  logList.innerHTML = "";
+  logEmpty.classList.toggle("hidden", logEntries.length > 0);
+  logClearBtn.classList.toggle("hidden", logEntries.length === 0);
+
+  for (const entry of logEntries) {
+    const li = document.createElement("li");
+    li.className = "log-item";
+
+    const meta = document.createElement("div");
+    meta.className = "log-meta";
+    const speaker = document.createElement("span");
+    speaker.className = "log-speaker";
+    speaker.textContent = entry.tokenName;
+    const right = document.createElement("span");
+    right.textContent = `${tr.styles[entry.preset]} · ${entry.time}`;
+    meta.append(speaker, right);
+
+    const txt = document.createElement("div");
+    txt.className = "log-text";
+    txt.textContent = entry.text;
+
+    li.append(meta, txt);
+    logList.appendChild(li);
+  }
+}
+
+function addLogEntry(tokenName: string, text: string, preset: BubbleStylePreset): void {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  logEntries.unshift({ time: `${hh}:${mm}`, tokenName, text, preset });
+  if (logEntries.length > 30) logEntries.length = 30;
+  if (currentTab === "log") renderLog();
 }
 
 function applyLanguage(): void {
@@ -164,6 +227,11 @@ function applyLanguage(): void {
   tabChat.textContent = tr.tabs.chat;
   tabMacros.textContent = tr.tabs.macros;
   tabDialogues.textContent = tr.tabs.dialogues;
+  tabLog.textContent = tr.tabs.log;
+  bubbleColorLabel.textContent = tr.bubbleColorLabel;
+  logHeaderText.textContent = tr.tabs.log;
+  logEmpty.textContent = tr.logEmpty;
+  logClearBtn.textContent = tr.logClear;
   macrosHint.textContent = tr.macrosHint;
   customMacroLabel.placeholder = tr.macroLabelPlaceholder;
   customMacroText.placeholder = tr.macroTextPlaceholder;
@@ -403,6 +471,7 @@ function renderMacros(): void {
         token,
         text: phrase.text[currentLang],
         preset: phrase.style,
+        colorTheme: selectedColor,
         durationMs: Number(durationSelect.value) || 6000,
         showName: showNameCheckbox.checked,
         distance: {
@@ -465,6 +534,7 @@ async function speakDialogueLine(line: DialogueLine): Promise<void> {
     token,
     text: line.text.trim(),
     preset: line.style,
+    colorTheme: selectedColor,
     durationMs: Math.max(3000, line.delayMs + 1200),
     showName: showNameCheckbox.checked,
     distance: {
@@ -729,6 +799,7 @@ async function handleSend(): Promise<void> {
       token,
       text,
       preset: selectedStyle,
+      colorTheme: selectedColor,
       durationMs,
       showName: showNameCheckbox.checked,
       distance: getDistanceConfigForStyle(selectedStyle),
@@ -805,7 +876,19 @@ function setupDomEvents(): void {
     listenerRow.classList.toggle("hidden", !enabled);
   });
 
-  messageInput.addEventListener("input", updateSendState);
+  messageInput.addEventListener("input", () => {
+    updateSendState();
+    const token = tokens.find((tk) => tk.id === selectedTokenId);
+    if (!sceneReady || !token) return;
+    const now = Date.now();
+    const hasText = messageInput.value.trim().length > 0;
+    if (hasText && now - lastTypingSentAt > 1200) {
+      lastTypingSentAt = now;
+      void broadcastTyping(token.id, getTokenDisplayName(token, t().unnamedToken), true);
+    } else if (!hasText) {
+      void broadcastTyping(token.id, getTokenDisplayName(token, t().unnamedToken), false);
+    }
+  });
   messageInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -835,6 +918,19 @@ function setupDomEvents(): void {
 
   clearAllBtn.addEventListener("click", () => {
     void broadcastClearAll();
+  });
+
+  colorDots.addEventListener("click", (e) => {
+    const dot = (e.target as HTMLElement).closest<HTMLButtonElement>(".color-dot");
+    if (!dot?.dataset.color) return;
+    selectedColor = dot.dataset.color as BubbleColorTheme;
+    colorDots.querySelectorAll(".color-dot").forEach((el) => el.classList.remove("active"));
+    dot.classList.add("active");
+  });
+
+  logClearBtn.addEventListener("click", () => {
+    logEntries = [];
+    renderLog();
   });
 
   // Dialogue events
@@ -957,7 +1053,19 @@ async function init(): Promise<void> {
         payload,
         listenerTokenId,
         t().bubblePrefix
-      ).then(() => refreshActiveBubbles());
+      ).then((logged) => {
+        if (logged) {
+          addLogEntry(logged.tokenName, logged.heardText, logged.preset);
+        }
+        return refreshActiveBubbles();
+      });
+    });
+
+    OBR.broadcast.onMessage(CHANNEL_TYPING, (event) => {
+      const payload = event.data as TypingBroadcastPayload;
+      if (payload?.tokenId) {
+        void renderTypingIndicator(payload);
+      }
     });
 
     OBR.broadcast.onMessage(CHANNEL_DISMISS, (event) => {
