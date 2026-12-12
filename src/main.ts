@@ -18,7 +18,16 @@ import {
   renderReceivedSpeechBubble,
   SpeechBroadcastPayload,
 } from "./bubbles";
+import {
+  DialogueLine,
+  DialogueScript,
+  loadDialogues,
+  saveDialogues,
+} from "./dialogues";
 import { getInitialLang, Lang, saveLang, TRANSLATIONS } from "./i18n";
+import { ARCHETYPE_PACKS, ArchetypeId } from "./macros";
+
+type TabId = "chat" | "macros" | "dialogues";
 
 const appTitleEl = document.getElementById("app-title") as HTMLSpanElement;
 const allTokensLabel = document.getElementById("all-tokens-label") as HTMLLabelElement;
@@ -29,6 +38,15 @@ const sceneWarning = document.getElementById("scene-warning") as HTMLDivElement;
 const avatarWrap = document.getElementById("avatar-wrap") as HTMLDivElement;
 const characterSelect = document.getElementById("character-select") as HTMLSelectElement;
 const selectionHint = document.getElementById("selection-hint") as HTMLSpanElement;
+
+const mainTabs = document.getElementById("main-tabs") as HTMLElement;
+const tabChat = document.getElementById("tab-chat") as HTMLButtonElement;
+const tabMacros = document.getElementById("tab-macros") as HTMLButtonElement;
+const tabDialogues = document.getElementById("tab-dialogues") as HTMLButtonElement;
+const panelChat = document.getElementById("panel-chat") as HTMLDivElement;
+const panelMacros = document.getElementById("panel-macros") as HTMLDivElement;
+const panelDialogues = document.getElementById("panel-dialogues") as HTMLDivElement;
+
 const messageInput = document.getElementById("message-input") as HTMLTextAreaElement;
 const stylePills = document.getElementById("style-pills") as HTMLDivElement;
 const durationText = document.getElementById("duration-text") as HTMLSpanElement;
@@ -50,15 +68,38 @@ const activeHeaderText = document.getElementById("active-header-text") as HTMLSp
 const activeList = document.getElementById("active-list") as HTMLUListElement;
 const clearAllBtn = document.getElementById("clear-all-btn") as HTMLButtonElement;
 
+const archetypeBar = document.getElementById("archetype-bar") as HTMLDivElement;
+const macrosHint = document.getElementById("macros-hint") as HTMLDivElement;
+const macrosList = document.getElementById("macros-list") as HTMLDivElement;
+
+const dialogueSelect = document.getElementById("dialogue-select") as HTMLSelectElement;
+const dialogueNewBtn = document.getElementById("dialogue-new-btn") as HTMLButtonElement;
+const dialogueDelBtn = document.getElementById("dialogue-del-btn") as HTMLButtonElement;
+const dialogueEditor = document.getElementById("dialogue-editor") as HTMLDivElement;
+const dialogueNameInput = document.getElementById("dialogue-name-input") as HTMLInputElement;
+const dialogueLinesWrap = document.getElementById("dialogue-lines") as HTMLDivElement;
+const dialogueAddLineBtn = document.getElementById("dialogue-add-line-btn") as HTMLButtonElement;
+const dialoguePlayBtn = document.getElementById("dialogue-play-btn") as HTMLButtonElement;
+const dialogueNextBtn = document.getElementById("dialogue-next-btn") as HTMLButtonElement;
+const dialogueStopBtn = document.getElementById("dialogue-stop-btn") as HTMLButtonElement;
+const dialogueProgress = document.getElementById("dialogue-progress") as HTMLDivElement;
+
 const LISTENER_STORAGE_KEY = `${EXTENSION_ID}:listenerTokenId`;
 
 let currentLang: Lang = getInitialLang();
+let currentTab: TabId = "chat";
+let currentArchetype: ArchetypeId = "goblins";
 let tokens: Image[] = [];
 let selectedTokenId: string | null = null;
 let listenerTokenId: string | null = loadSavedListenerToken();
 let selectedStyle: BubbleStylePreset = "speech";
 let sceneReady = false;
 let currentSelection: string[] = [];
+
+let dialogues: DialogueScript[] = loadDialogues();
+let activeDialogueId: string | null = dialogues[0]?.id ?? null;
+let playingLineIdx: number | null = null;
+let dialogueTimer: number | null = null;
 
 function loadSavedListenerToken(): string | null {
   try {
@@ -86,6 +127,18 @@ function applyTheme(theme: Theme): void {
   document.documentElement.style.setProperty("--primary", theme.primary.main);
 }
 
+function setTab(tab: TabId): void {
+  currentTab = tab;
+  mainTabs.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", (b as HTMLElement).dataset.tab === tab);
+  });
+  panelChat.classList.toggle("hidden", tab !== "chat");
+  panelMacros.classList.toggle("hidden", tab !== "macros");
+  panelDialogues.classList.toggle("hidden", tab !== "dialogues");
+  if (tab === "macros") renderMacros();
+  if (tab === "dialogues") renderDialogues();
+}
+
 function applyLanguage(): void {
   const tr = t();
   document.documentElement.lang = currentLang;
@@ -94,6 +147,17 @@ function applyLanguage(): void {
   allTokensText.textContent = tr.allTokens;
   langBtn.textContent = currentLang === "ru" ? "EN" : "RU";
   sceneWarning.textContent = tr.sceneWarning;
+  tabChat.textContent = tr.tabs.chat;
+  tabMacros.textContent = tr.tabs.macros;
+  tabDialogues.textContent = tr.tabs.dialogues;
+  macrosHint.textContent = tr.macrosHint;
+  dialogueNewBtn.textContent = tr.dialogueNewBtn;
+  dialogueNameInput.placeholder = tr.dialogueNamePlaceholder;
+  dialogueAddLineBtn.textContent = tr.dialogueAddLine;
+  dialoguePlayBtn.textContent = tr.dialoguePlayAll;
+  dialogueNextBtn.textContent = tr.dialogueNextLine;
+  dialogueStopBtn.textContent = tr.dialogueStop;
+
   messageInput.placeholder = tr.messagePlaceholder;
   durationText.textContent = tr.durationLabel;
   showNameText.textContent = tr.showName;
@@ -121,8 +185,21 @@ function applyLanguage(): void {
 
   renderTokenOptions();
   renderListenerOptions();
+  renderMacros();
+  renderDialogues();
   updateSelectionHint();
   void refreshActiveBubbles();
+}
+
+function getDistanceConfigForStyle(style: BubbleStylePreset) {
+  const range = DEFAULT_PRESET_RANGES[style];
+  const clearCells = Math.max(0, Number(distanceClearInput.value) || range.clear);
+  const maxCells = Math.max(clearCells + 1, Number(distanceMaxInput.value) || range.max);
+  return {
+    enabled: distanceEnabledCheckbox.checked,
+    clearCells,
+    maxCells,
+  };
 }
 
 function updateSendState(): void {
@@ -216,11 +293,261 @@ function renderListenerOptions(): void {
   }
 }
 
+function renderMacros(): void {
+  const tr = t();
+  archetypeBar.innerHTML = "";
+  for (const pack of ARCHETYPE_PACKS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `arch-btn ${pack.id === currentArchetype ? "active" : ""}`;
+    btn.innerHTML = `<span class="arch-icon">${pack.icon}</span><span>${pack.name[currentLang]}</span>`;
+    btn.addEventListener("click", () => {
+      currentArchetype = pack.id;
+      renderMacros();
+    });
+    archetypeBar.appendChild(btn);
+  }
+
+  const activePack =
+    ARCHETYPE_PACKS.find((p) => p.id === currentArchetype) ?? ARCHETYPE_PACKS[0];
+  const hasToken =
+    sceneReady &&
+    selectedTokenId !== null &&
+    tokens.some((tk) => tk.id === selectedTokenId);
+
+  macrosList.innerHTML = "";
+  for (const phrase of activePack.phrases) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "macro-btn";
+    btn.disabled = !hasToken;
+    btn.innerHTML = `
+      <div class="macro-head">
+        <span>${phrase.label[currentLang]}</span>
+        <span class="macro-style-tag">${tr.styles[phrase.style]}</span>
+      </div>
+      <div class="macro-text">${phrase.text[currentLang]}</div>
+    `;
+    btn.addEventListener("click", () => {
+      const token = tokens.find((tk) => tk.id === selectedTokenId);
+      if (!token || !sceneReady) return;
+      const range = DEFAULT_PRESET_RANGES[phrase.style];
+      void broadcastSpeechBubble({
+        token,
+        text: phrase.text[currentLang],
+        preset: phrase.style,
+        durationMs: Number(durationSelect.value) || 6000,
+        showName: showNameCheckbox.checked,
+        distance: {
+          enabled: distanceEnabledCheckbox.checked,
+          clearCells: range.clear,
+          maxCells: range.max,
+        },
+      });
+    });
+    macrosList.appendChild(btn);
+  }
+}
+
+function getActiveDialogue(): DialogueScript | null {
+  if (!activeDialogueId) return null;
+  return dialogues.find((d) => d.id === activeDialogueId) ?? null;
+}
+
+function stopDialoguePlayback(): void {
+  if (dialogueTimer !== null) {
+    window.clearTimeout(dialogueTimer);
+    dialogueTimer = null;
+  }
+  playingLineIdx = null;
+  dialogueStopBtn.disabled = true;
+  dialogueProgress.textContent = "";
+  renderDialogueLines();
+}
+
+async function speakDialogueLine(line: DialogueLine): Promise<void> {
+  if (!sceneReady || !line.text.trim()) return;
+  const token =
+    tokens.find((tk) => tk.id === line.tokenId) ??
+    tokens.find((tk) => tk.id === selectedTokenId) ??
+    tokens[0];
+  if (!token) return;
+
+  const range = DEFAULT_PRESET_RANGES[line.style];
+  await broadcastSpeechBubble({
+    token,
+    text: line.text.trim(),
+    preset: line.style,
+    durationMs: Math.max(3000, line.delayMs + 1200),
+    showName: showNameCheckbox.checked,
+    distance: {
+      enabled: distanceEnabledCheckbox.checked,
+      clearCells: range.clear,
+      maxCells: range.max,
+    },
+  });
+}
+
+function playDialogueFrom(startIdx: number, autoContinue: boolean): void {
+  const script = getActiveDialogue();
+  if (!script || script.lines.length === 0 || !sceneReady) return;
+
+  if (dialogueTimer !== null) {
+    window.clearTimeout(dialogueTimer);
+    dialogueTimer = null;
+  }
+
+  if (startIdx >= script.lines.length) {
+    stopDialoguePlayback();
+    return;
+  }
+
+  playingLineIdx = startIdx;
+  dialogueStopBtn.disabled = false;
+  dialogueProgress.textContent = t().dialogueProgress(
+    startIdx + 1,
+    script.lines.length
+  );
+  renderDialogueLines();
+
+  const line = script.lines[startIdx];
+  void speakDialogueLine(line);
+
+  if (autoContinue) {
+    dialogueTimer = window.setTimeout(() => {
+      playDialogueFrom(startIdx + 1, true);
+    }, Math.max(1500, line.delayMs));
+  }
+}
+
+function renderDialogueLines(): void {
+  const tr = t();
+  const script = getActiveDialogue();
+  dialogueLinesWrap.innerHTML = "";
+  if (!script) return;
+
+  script.lines.forEach((line, idx) => {
+    const card = document.createElement("div");
+    card.className = `dialogue-line-card ${playingLineIdx === idx ? "playing" : ""}`;
+
+    const top = document.createElement("div");
+    top.className = "dialogue-line-top";
+
+    const tokenSel = document.createElement("select");
+    const defaultOpt = document.createElement("option");
+    defaultOpt.value = "";
+    defaultOpt.textContent = tr.dialoguePickToken;
+    tokenSel.appendChild(defaultOpt);
+    for (const tk of tokens) {
+      const opt = document.createElement("option");
+      opt.value = tk.id;
+      opt.textContent = getTokenDisplayName(tk, tr.unnamedToken);
+      tokenSel.appendChild(opt);
+    }
+    tokenSel.value = line.tokenId;
+    tokenSel.addEventListener("change", () => {
+      line.tokenId = tokenSel.value;
+      saveDialogues(dialogues);
+    });
+
+    const styleSel = document.createElement("select");
+    (["speech", "whisper", "shout", "thought"] as BubbleStylePreset[]).forEach(
+      (st) => {
+        const opt = document.createElement("option");
+        opt.value = st;
+        opt.textContent = tr.styles[st];
+        styleSel.appendChild(opt);
+      }
+    );
+    styleSel.value = line.style;
+    styleSel.addEventListener("change", () => {
+      line.style = styleSel.value as BubbleStylePreset;
+      saveDialogues(dialogues);
+    });
+
+    const delayInput = document.createElement("input");
+    delayInput.type = "number";
+    delayInput.className = "dialogue-line-delay";
+    delayInput.min = "2";
+    delayInput.max = "15";
+    delayInput.title = tr.durationLabel;
+    delayInput.value = String(Math.round(line.delayMs / 1000));
+    delayInput.addEventListener("change", () => {
+      line.delayMs = Math.max(2, Math.min(15, Number(delayInput.value) || 3)) * 1000;
+      saveDialogues(dialogues);
+    });
+
+    const delLineBtn = document.createElement("button");
+    delLineBtn.type = "button";
+    delLineBtn.className = "active-item-close";
+    delLineBtn.textContent = "×";
+    delLineBtn.addEventListener("click", () => {
+      script.lines.splice(idx, 1);
+      saveDialogues(dialogues);
+      renderDialogueLines();
+    });
+
+    top.append(tokenSel, styleSel, delayInput, delLineBtn);
+
+    const textInput = document.createElement("input");
+    textInput.type = "text";
+    textInput.placeholder = tr.dialogueLinePlaceholder;
+    textInput.value = line.text;
+    textInput.addEventListener("input", () => {
+      line.text = textInput.value;
+      saveDialogues(dialogues);
+    });
+
+    card.append(top, textInput);
+    dialogueLinesWrap.appendChild(card);
+  });
+}
+
+function renderDialogues(): void {
+  const tr = t();
+  dialogueSelect.innerHTML = "";
+
+  if (dialogues.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = tr.dialogueNoScripts;
+    dialogueSelect.appendChild(opt);
+    dialogueSelect.disabled = true;
+    dialogueDelBtn.disabled = true;
+    dialogueEditor.classList.add("hidden");
+    return;
+  }
+
+  dialogueSelect.disabled = false;
+  dialogueDelBtn.disabled = false;
+  dialogueEditor.classList.remove("hidden");
+
+  if (!activeDialogueId || !dialogues.some((d) => d.id === activeDialogueId)) {
+    activeDialogueId = dialogues[0].id;
+  }
+
+  for (const script of dialogues) {
+    const opt = document.createElement("option");
+    opt.value = script.id;
+    opt.textContent = script.name;
+    dialogueSelect.appendChild(opt);
+  }
+  dialogueSelect.value = activeDialogueId;
+
+  const active = getActiveDialogue();
+  if (active) {
+    dialogueNameInput.value = active.name;
+  }
+  renderDialogueLines();
+}
+
 async function refreshTokens(): Promise<void> {
   if (!sceneReady) {
     tokens = [];
     renderTokenOptions();
     renderListenerOptions();
+    renderMacros();
+    renderDialogues();
     return;
   }
 
@@ -248,6 +575,8 @@ async function refreshTokens(): Promise<void> {
   tokens = filtered;
   renderTokenOptions();
   renderListenerOptions();
+  if (currentTab === "macros") renderMacros();
+  if (currentTab === "dialogues") renderDialogueLines();
 }
 
 async function refreshActiveBubbles(): Promise<void> {
@@ -295,6 +624,7 @@ function syncFromSelection(selection?: string[]): void {
     characterSelect.value = matched.id;
     updateAvatar();
     updateSendState();
+    if (currentTab === "macros") renderMacros();
   }
   updateSelectionHint();
 }
@@ -305,10 +635,6 @@ async function handleSend(): Promise<void> {
   if (!sceneReady || !token || !text) return;
 
   const durationMs = Number(durationSelect.value) || 6000;
-  const clearCells = Math.max(0, Number(distanceClearInput.value) || 0);
-  const maxCells = Math.max(clearCells + 1, Number(distanceMaxInput.value) || 16);
-  distanceMaxInput.value = String(maxCells);
-
   sendBtn.disabled = true;
 
   try {
@@ -318,11 +644,7 @@ async function handleSend(): Promise<void> {
       preset: selectedStyle,
       durationMs,
       showName: showNameCheckbox.checked,
-      distance: {
-        enabled: distanceEnabledCheckbox.checked,
-        clearCells,
-        maxCells,
-      },
+      distance: getDistanceConfigForStyle(selectedStyle),
     });
     messageInput.value = "";
     messageInput.focus();
@@ -369,6 +691,11 @@ function setupDomEvents(): void {
     }
   });
 
+  mainTabs.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".tab-btn");
+    if (btn?.dataset.tab) setTab(btn.dataset.tab as TabId);
+  });
+
   includeAllCheckbox.addEventListener("change", () => {
     void refreshTokens();
   });
@@ -377,6 +704,7 @@ function setupDomEvents(): void {
     selectedTokenId = characterSelect.value || null;
     updateAvatar();
     updateSendState();
+    if (currentTab === "macros") renderMacros();
   });
 
   listenerSelect.addEventListener("change", () => {
@@ -421,6 +749,86 @@ function setupDomEvents(): void {
   clearAllBtn.addEventListener("click", () => {
     void broadcastClearAll();
   });
+
+  // Dialogue events
+  dialogueSelect.addEventListener("change", () => {
+    stopDialoguePlayback();
+    activeDialogueId = dialogueSelect.value || null;
+    renderDialogues();
+  });
+
+  dialogueNewBtn.addEventListener("click", () => {
+    stopDialoguePlayback();
+    const script: DialogueScript = {
+      id: crypto.randomUUID(),
+      name: currentLang === "ru" ? `Диалог #${dialogues.length + 1}` : `Dialogue #${dialogues.length + 1}`,
+      lines: [
+        {
+          id: crypto.randomUUID(),
+          tokenId: tokens[0]?.id ?? "",
+          text: "",
+          style: "speech",
+          delayMs: 3200,
+        },
+        {
+          id: crypto.randomUUID(),
+          tokenId: tokens[1]?.id ?? tokens[0]?.id ?? "",
+          text: "",
+          style: "speech",
+          delayMs: 3200,
+        },
+      ],
+    };
+    dialogues.unshift(script);
+    activeDialogueId = script.id;
+    saveDialogues(dialogues);
+    renderDialogues();
+  });
+
+  dialogueDelBtn.addEventListener("click", () => {
+    if (!activeDialogueId) return;
+    stopDialoguePlayback();
+    dialogues = dialogues.filter((d) => d.id !== activeDialogueId);
+    activeDialogueId = dialogues[0]?.id ?? null;
+    saveDialogues(dialogues);
+    renderDialogues();
+  });
+
+  dialogueNameInput.addEventListener("input", () => {
+    const active = getActiveDialogue();
+    if (!active) return;
+    active.name = dialogueNameInput.value;
+    saveDialogues(dialogues);
+    const opt = dialogueSelect.querySelector(`option[value="${active.id}"]`);
+    if (opt) opt.textContent = active.name;
+  });
+
+  dialogueAddLineBtn.addEventListener("click", () => {
+    const active = getActiveDialogue();
+    if (!active) return;
+    active.lines.push({
+      id: crypto.randomUUID(),
+      tokenId: tokens[active.lines.length % Math.max(1, tokens.length)]?.id ?? "",
+      text: "",
+      style: "speech",
+      delayMs: 3200,
+    });
+    saveDialogues(dialogues);
+    renderDialogueLines();
+  });
+
+  dialoguePlayBtn.addEventListener("click", () => {
+    playDialogueFrom(0, true);
+  });
+
+  dialogueNextBtn.addEventListener("click", () => {
+    const next = playingLineIdx === null ? 0 : playingLineIdx + 1;
+    playDialogueFrom(next, false);
+  });
+
+  dialogueStopBtn.addEventListener("click", () => {
+    stopDialoguePlayback();
+  });
 }
 
 async function init(): Promise<void> {
@@ -433,7 +841,6 @@ async function init(): Promise<void> {
 
     await registerContextMenu();
 
-    // Hide listener selector for GM since GM always hears everything clearly
     const role = await OBR.player.getRole();
     if (role === "GM") {
       listenerRow.classList.add("hidden");

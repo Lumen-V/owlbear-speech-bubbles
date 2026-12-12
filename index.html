@@ -37,75 +37,115 @@
         </div>
       </section>
 
-      <section class="message-section">
-        <textarea
-          id="message-input"
-          rows="3"
-          maxlength="240"
-          placeholder="Что говорит персонаж? (Enter — отправить, Shift+Enter — перенос)"
-        ></textarea>
+      <nav class="tabs" id="main-tabs">
+        <button type="button" class="tab-btn active" data-tab="chat" id="tab-chat">Чат</button>
+        <button type="button" class="tab-btn" data-tab="macros" id="tab-macros">Макросы</button>
+        <button type="button" class="tab-btn" data-tab="dialogues" id="tab-dialogues">Диалоги</button>
+      </nav>
 
-        <div class="style-pills" id="style-pills" role="radiogroup">
-          <button type="button" class="pill active" data-style="speech">Речь</button>
-          <button type="button" class="pill" data-style="whisper">Шёпот</button>
-          <button type="button" class="pill" data-style="shout">Крик</button>
-          <button type="button" class="pill" data-style="thought">Мысли</button>
-        </div>
+      <!-- TAB 1: CHAT -->
+      <div id="panel-chat" class="tab-panel">
+        <section class="message-section">
+          <textarea
+            id="message-input"
+            rows="3"
+            maxlength="240"
+            placeholder="Что говорит персонаж? (Enter — отправить, Shift+Enter — перенос)"
+          ></textarea>
 
-        <div class="options-row">
-          <label class="duration-label">
-            <span id="duration-text">Время:</span>
-            <select id="duration-select">
-              <option value="4000">4</option>
-              <option value="6000" selected>6</option>
-              <option value="10000">10</option>
-              <option value="15000">15</option>
-            </select>
-          </label>
+          <div class="style-pills" id="style-pills" role="radiogroup">
+            <button type="button" class="pill active" data-style="speech">Речь</button>
+            <button type="button" class="pill" data-style="whisper">Шёпот</button>
+            <button type="button" class="pill" data-style="shout">Крик</button>
+            <button type="button" class="pill" data-style="thought">Мысли</button>
+          </div>
 
-          <label class="checkbox-label">
-            <input type="checkbox" id="show-name" />
-            <span id="show-name-text">Имя в тексте</span>
-          </label>
-        </div>
+          <div class="options-row">
+            <label class="duration-label">
+              <span id="duration-text">Время:</span>
+              <select id="duration-select">
+                <option value="4000">4</option>
+                <option value="6000" selected>6</option>
+                <option value="10000">10</option>
+                <option value="15000">15</option>
+              </select>
+            </label>
 
-        <div class="distance-card">
-          <div class="distance-top">
             <label class="checkbox-label">
-              <input type="checkbox" id="distance-enabled" checked />
-              <span id="distance-toggle-text">Слышимость по клеткам</span>
+              <input type="checkbox" id="show-name" />
+              <span id="show-name-text">Имя в тексте</span>
             </label>
           </div>
-          <div class="distance-inputs" id="distance-inputs">
-            <label class="num-field">
-              <span id="distance-clear-text">Чётко до</span>
-              <input type="number" id="distance-clear" min="0" max="200" value="8" />
-              <span class="unit" data-unit>кл.</span>
-            </label>
-            <label class="num-field">
-              <span id="distance-max-text">Макс.</span>
-              <input type="number" id="distance-max" min="1" max="300" value="16" />
-              <span class="unit" data-unit>кл.</span>
-            </label>
+
+          <div class="distance-card">
+            <div class="distance-top">
+              <label class="checkbox-label">
+                <input type="checkbox" id="distance-enabled" checked />
+                <span id="distance-toggle-text">Слышимость по клеткам</span>
+              </label>
+            </div>
+            <div class="distance-inputs" id="distance-inputs">
+              <label class="num-field">
+                <span id="distance-clear-text">Чётко до</span>
+                <input type="number" id="distance-clear" min="0" max="200" value="8" />
+                <span class="unit" data-unit>кл.</span>
+              </label>
+              <label class="num-field">
+                <span id="distance-max-text">Макс.</span>
+                <input type="number" id="distance-max" min="1" max="300" value="16" />
+                <span class="unit" data-unit>кл.</span>
+              </label>
+            </div>
+            <div class="listener-row" id="listener-row">
+              <span id="listener-label">Слушатель:</span>
+              <select id="listener-select"></select>
+            </div>
           </div>
-          <div class="listener-row" id="listener-row">
-            <span id="listener-label">Слушатель:</span>
-            <select id="listener-select"></select>
+
+          <button type="button" id="send-btn" class="send-btn" disabled>
+            Сказать
+          </button>
+        </section>
+
+        <section class="active-section" id="active-section">
+          <div class="active-header">
+            <span id="active-header-text">Активные облачка</span>
+            <button type="button" id="clear-all-btn" class="link-btn hidden">Убрать все</button>
           </div>
+          <ul id="active-list" class="active-list"></ul>
+        </section>
+      </div>
+
+      <!-- TAB 2: MACROS -->
+      <div id="panel-macros" class="tab-panel hidden">
+        <div class="archetype-bar" id="archetype-bar"></div>
+        <div class="macros-hint" id="macros-hint"></div>
+        <div class="macros-list" id="macros-list"></div>
+      </div>
+
+      <!-- TAB 3: MULTI-NPC DIALOGUES -->
+      <div id="panel-dialogues" class="tab-panel hidden">
+        <div class="dialogue-toolbar">
+          <select id="dialogue-select"></select>
+          <button type="button" id="dialogue-new-btn" class="mini-action-btn">+ Новый</button>
+          <button type="button" id="dialogue-del-btn" class="mini-action-btn danger" title="Delete">×</button>
         </div>
 
-        <button type="button" id="send-btn" class="send-btn" disabled>
-          Сказать
-        </button>
-      </section>
+        <div id="dialogue-editor" class="dialogue-editor">
+          <input type="text" id="dialogue-name-input" maxlength="60" />
 
-      <section class="active-section" id="active-section">
-        <div class="active-header">
-          <span id="active-header-text">Активные облачка</span>
-          <button type="button" id="clear-all-btn" class="link-btn hidden">Убрать все</button>
+          <div class="dialogue-lines" id="dialogue-lines"></div>
+
+          <button type="button" id="dialogue-add-line-btn" class="dashed-btn">+ Реплика</button>
+
+          <div class="dialogue-playback">
+            <button type="button" id="dialogue-play-btn" class="send-btn">▶ Запустить</button>
+            <button type="button" id="dialogue-next-btn" class="mini-action-btn">⏭ След.</button>
+            <button type="button" id="dialogue-stop-btn" class="mini-action-btn danger" disabled>■ Стоп</button>
+          </div>
+          <div id="dialogue-progress" class="hint"></div>
         </div>
-        <ul id="active-list" class="active-list"></ul>
-      </section>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

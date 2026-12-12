@@ -34,6 +34,23 @@ export interface Translations {
   removeBubbleTitle: string;
   contextMenuSpeak: string;
   bubblePrefix: string;
+  tabs: {
+    chat: string;
+    macros: string;
+    dialogues: string;
+  };
+  macrosHint: string;
+  dialogueNewBtn: string;
+  dialogueNamePlaceholder: string;
+  dialogueAddLine: string;
+  dialogueLinePlaceholder: string;
+  dialoguePlayAll: string;
+  dialogueNextLine: string;
+  dialogueStop: string;
+  dialogueNoScripts: string;
+  dialogueProgress: (current: number, total: number) => string;
+  dialogueNeedToken: string;
+  dialoguePickToken: string;
 }
 
 const RU: Translations = {
@@ -68,6 +85,23 @@ const RU: Translations = {
   removeBubbleTitle: "Убрать облачко",
   contextMenuSpeak: "Сказать от имени…",
   bubblePrefix: "Речь",
+  tabs: {
+    chat: "Чат",
+    macros: "Макросы",
+    dialogues: "Диалоги",
+  },
+  macrosHint: "Нажмите на фразу — выбранный персонаж сразу произнесёт её:",
+  dialogueNewBtn: "+ Новый диалог",
+  dialogueNamePlaceholder: "Название сцены (напр. Засада)",
+  dialogueAddLine: "+ Реплика",
+  dialogueLinePlaceholder: "Текст реплики…",
+  dialoguePlayAll: "▶ Запустить",
+  dialogueNextLine: "⏭ След.",
+  dialogueStop: "■ Стоп",
+  dialogueNoScripts: "Нет сценариев — создайте новый!",
+  dialogueProgress: (c, tot) => `Реплика ${c} / ${tot}`,
+  dialogueNeedToken: "Привяжите токен",
+  dialoguePickToken: "— текущий токен —",
 };
 
 const EN: Translations = {
@@ -102,6 +136,23 @@ const EN: Translations = {
   removeBubbleTitle: "Dismiss bubble",
   contextMenuSpeak: "Speak as…",
   bubblePrefix: "Speech",
+  tabs: {
+    chat: "Chat",
+    macros: "Macros",
+    dialogues: "Dialogues",
+  },
+  macrosHint: "Click any phrase — the selected character speaks it immediately:",
+  dialogueNewBtn: "+ New Dialogue",
+  dialogueNamePlaceholder: "Scene name (e.g. Ambush)",
+  dialogueAddLine: "+ Line",
+  dialogueLinePlaceholder: "Line text…",
+  dialoguePlayAll: "▶ Play",
+  dialogueNextLine: "⏭ Next",
+  dialogueStop: "■ Stop",
+  dialogueNoScripts: "No scripts yet — create one!",
+  dialogueProgress: (c, tot) => `Line ${c} / ${tot}`,
+  dialogueNeedToken: "Link a token",
+  dialoguePickToken: "— current token —",
 };
 
 export const TRANSLATIONS: Record<Lang, Translations> = { ru: RU, en: EN };

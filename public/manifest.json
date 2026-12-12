@@ -1,14 +1,14 @@
 {
   "name": "Speech Bubbles",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "manifest_version": 1,
-  "description": "In-character speech bubbles with distance-based hearing and live typing animations.",
+  "description": "In-character speech bubbles with distance hearing, live typing animations, archetype macros, and multi-NPC dialogue scripts.",
   "icon": "/icon.svg",
   "action": {
     "title": "Speech Bubbles",
     "icon": "/icon.svg",
     "popover": "/",
-    "height": 540,
-    "width": 350
+    "height": 580,
+    "width": 370
   }
 }
