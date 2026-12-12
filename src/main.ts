@@ -367,10 +367,14 @@ function stopDialoguePlayback(): void {
 
 async function speakDialogueLine(line: DialogueLine): Promise<void> {
   if (!sceneReady || !line.text.trim()) return;
-  const token =
-    tokens.find((tk) => tk.id === line.tokenId) ??
-    tokens.find((tk) => tk.id === selectedTokenId) ??
-    tokens[0];
+  let token = tokens.find((tk) => tk.id === line.tokenId);
+  if (!token) {
+    if (line.speakerSlot !== undefined && tokens.length > 0) {
+      token = tokens[line.speakerSlot % tokens.length];
+    } else {
+      token = tokens.find((tk) => tk.id === selectedTokenId) ?? tokens[0];
+    }
+  }
   if (!token) return;
 
   const range = DEFAULT_PRESET_RANGES[line.style];

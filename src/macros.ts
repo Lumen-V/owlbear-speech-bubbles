@@ -18,8 +18,8 @@ export interface ArchetypePack {
 }
 
 /**
- * Five character archetypes sharing a similar pool of tactical/RP situations
- * (spot, threat, attack, hurt/flee, gloat, whisper, deal) with distinct voices.
+ * Five dark-fantasy character archetypes sharing a parallel pool of
+ * tactical & roleplay situations with harsh, grounded, non-cliché phrasing.
  */
 export const ARCHETYPE_PACKS: ArchetypePack[] = [
   {
@@ -30,44 +30,65 @@ export const ARCHETYPE_PACKS: ArchetypePack[] = [
       {
         id: "gob-spot",
         label: { ru: "Заметил", en: "Spot" },
-        text: { ru: "Хи-хи! Мясо само пришло!", en: "Hehe! Meat walked right in!" },
-        style: "speech",
+        text: {
+          ru: "Чуешь? Тёплая кровь. Не спугни — пусть дойдут до ямы.",
+          en: "Smell that? Warm blood. Don't spook 'em—let 'em reach the pit.",
+        },
+        style: "whisper",
       },
       {
         id: "gob-threat",
         label: { ru: "Угроза", en: "Threat" },
-        text: { ru: "Отдавай блестяшки, а то тыкну!", en: "Hand over the shinies or get poked!" },
+        text: {
+          ru: "Сделаешь шаг — подрежем сухожилия, а дальше крысы доедят.",
+          en: "One step closer and we slice your tendons; the rats finish the rest.",
+        },
         style: "shout",
       },
       {
         id: "gob-attack",
         label: { ru: "Атака", en: "Attack" },
-        text: { ru: "Рви-кусай! Валим длинноногих!", en: "Stab 'em! Get the tall-legs!" },
+        text: {
+          ru: "Рви глотку и бей в глаза! Живыми не оставлять!",
+          en: "Go for the throat and eyes! Leave none of 'em breathing!",
+        },
         style: "shout",
       },
       {
         id: "gob-hurt",
-        label: { ru: "Больно", en: "Hurt" },
-        text: { ru: "Ай-ай! Ноги уноси, босс злой!", en: "Ow-ow! Run away, boss gonna be mad!" },
+        label: { ru: "Отход", en: "Retreat" },
+        text: {
+          ru: "В нору! Обрушь подпорку за собой, пусть захлебнутся в пыли!",
+          en: "Into the burrow! Knock the timber out—bury 'em in dust!",
+        },
         style: "shout",
       },
       {
         id: "gob-gloat",
-        label: { ru: "Насмешка", en: "Gloat" },
-        text: { ru: "Слабенький! Моя крыса бьёт сильнее!", en: "Weak! My pet rat hits harder!" },
+        label: { ru: "Насмешка", en: "Mock" },
+        text: {
+          ru: "Погляди на свои кишки, рыцарь. До рассвета не дотянешь.",
+          en: "Look down at your gut, knight. You won't last till dawn.",
+        },
         style: "speech",
       },
       {
         id: "gob-whisper",
-        label: { ru: "Шёпот", en: "Whisper" },
-        text: { ru: "Тсс… щас со спины зайду!", en: "Shh… I'll sneak up behind 'em!" },
+        label: { ru: "Засада", en: "Ambush" },
+        text: {
+          ru: "Жди, пока погаснет факел. Потом режь того, что без щита.",
+          en: "Wait till the torch gutters. Then gut the one without a shield.",
+        },
         style: "whisper",
       },
       {
         id: "gob-deal",
         label: { ru: "Сделка", en: "Deal" },
-        text: { ru: "Блестящая монетка — и я ничего не видел…", en: "One shiny coin and I saw nothing…" },
-        style: "whisper",
+        text: {
+          ru: "Бросай железо и уползай в темноту. Сегодня нам хватит чужих костей.",
+          en: "Drop the iron and crawl back into the dark. We have enough bones tonight.",
+        },
+        style: "speech",
       },
     ],
   },
@@ -79,43 +100,64 @@ export const ARCHETYPE_PACKS: ArchetypePack[] = [
       {
         id: "ban-spot",
         label: { ru: "Заметил", en: "Spot" },
-        text: { ru: "Смотри-ка, жирная добыча на дороге.", en: "Look here, rich pickings on the road." },
-        style: "speech",
+        text: {
+          ru: "Идут прямо под стрелы. Натяни тетиву и не дыши до свиста.",
+          en: "Walking straight under the bows. Draw and hold till the whistle.",
+        },
+        style: "whisper",
       },
       {
         id: "ban-threat",
         label: { ru: "Угроза", en: "Threat" },
-        text: { ru: "Кошелёк или жизнь — выбирай быстрее!", en: "Your coin or your life — choose fast!" },
+        text: {
+          ru: "Дёрнешься к эфесу — обратно с этой дороги уедут только твои сапоги.",
+          en: "Touch that hilt and only your boots leave this road.",
+        },
         style: "shout",
       },
       {
         id: "ban-attack",
         label: { ru: "Атака", en: "Attack" },
-        text: { ru: "Вали их, парни! Всё добро — наше!", en: "Take 'em down, lads! All loot is ours!" },
+        text: {
+          ru: "Сначала свалите колдуна! Остальных добьём в грязи!",
+          en: "Put the caster in the dirt first! Butcher the rest where they kneel!",
+        },
         style: "shout",
       },
       {
         id: "ban-hurt",
-        label: { ru: "Ранен", en: "Hurt" },
-        text: { ru: "Чёрт, они зубастые! Отходим!", en: "Damn, they fight back! Fall back!" },
+        label: { ru: "Отход", en: "Retreat" },
+        text: {
+          ru: "Бросай обоз, уходим в овраг! Задержите их, кто не сдох!",
+          en: "Ditch the cart, scatter to the ravine! Hold 'em off if you're still standing!",
+        },
         style: "shout",
       },
       {
         id: "ban-gloat",
-        label: { ru: "Насмешка", en: "Gloat" },
-        text: { ru: "Зря вы свернули в этот переулок.", en: "Wrong alley to wander into, friend." },
+        label: { ru: "Насмешка", en: "Mock" },
+        text: {
+          ru: "Земля тут сырая и глубокая. Сгниёшь тихо — никто и не спросит.",
+          en: "Soil's wet and deep out here. You'll rot quiet, and no one asks.",
+        },
         style: "speech",
       },
       {
         id: "ban-whisper",
-        label: { ru: "Шёпот", en: "Whisper" },
-        text: { ru: "Тихо… ждём сигнала от главаря.", en: "Easy… wait for the boss's signal." },
+        label: { ru: "Засада", en: "Ambush" },
+        text: {
+          ru: "Обойди сзади по кустам. Как заговорю с ними — бей под рёбра.",
+          en: "Circle behind the brush. Once I get 'em talking, slip steel under the ribs.",
+        },
         style: "whisper",
       },
       {
         id: "ban-deal",
         label: { ru: "Сделка", en: "Deal" },
-        text: { ru: "Плата за проход — полсотни, и разойдёмся.", en: "Toll's fifty gold, and you walk free." },
+        text: {
+          ru: "Сложите мешки у межевого камня и уходите молча. Вернётесь — прикопаем.",
+          en: "Drop the packs by the milestone and walk. Come back and we bury you.",
+        },
         style: "speech",
       },
     ],
@@ -127,44 +169,65 @@ export const ARCHETYPE_PACKS: ArchetypePack[] = [
     phrases: [
       {
         id: "grd-spot",
-        label: { ru: "Оклик", en: "Hail" },
-        text: { ru: "Стой! Кто идёт? Назовись!", en: "Halt! Who goes there? State your name!" },
+        label: { ru: "Оклик", en: "Halt" },
+        text: {
+          ru: "На месте замри. Руки на свет, или болт войдёт тебе под ключицу.",
+          en: "Freeze right there. Hands in the light, or a bolt takes your collarbone.",
+        },
         style: "shout",
       },
       {
         id: "grd-threat",
-        label: { ru: "Предупр.", en: "Warning" },
-        text: { ru: "Оружие на землю, именем закона!", en: "Drop your weapons, by order of the law!" },
+        label: { ru: "Приказ", en: "Order" },
+        text: {
+          ru: "Железо в грязь, лицом в булыжник. Ещё один шаг — сломаю челюсть.",
+          en: "Iron in the mud, face to the cobbles. Move an inch and I break your jaw.",
+        },
         style: "shout",
       },
       {
         id: "grd-attack",
         label: { ru: "Атака", en: "Attack" },
-        text: { ru: "Тревога! Задержать нарушителей!", en: "Alarm! Seize the intruders!" },
+        text: {
+          ru: "Колодки не нужны! Валить на месте, перекрыть подворотню!",
+          en: "Forget the shackles! Cut 'em down on the spot, seal the alley!",
+        },
         style: "shout",
       },
       {
         id: "grd-hurt",
-        label: { ru: "Ранен", en: "Hurt" },
-        text: { ru: "Подкрепление! Мне нужна помощь!", en: "Reinforcements! I need backup!" },
+        label: { ru: "Тревога", en: "Alarm" },
+        text: {
+          ru: "Кровь на посту! Бей в колокол — здесь вооружённый сброд!",
+          en: "Blood at the post! Ring the bell—armed cutthroats in the ward!",
+        },
         style: "shout",
       },
       {
         id: "grd-gloat",
-        label: { ru: "Отпор", en: "Stand" },
-        text: { ru: "Порядок восторжествует. Сдавайтесь.", en: "Order prevails. Surrender now." },
+        label: { ru: "Приговор", en: "Sentence" },
+        text: {
+          ru: "Палач сегодня трезвый и злой. Молись, чтобы петля затянулась сразу.",
+          en: "The headsman's sober and foul-tempered today. Pray the noose snaps clean.",
+        },
         style: "speech",
       },
       {
         id: "grd-whisper",
-        label: { ru: "Шёпот", en: "Whisper" },
-        text: { ru: "Капитан сказал не спускать с них глаз…", en: "Captain said to keep a close eye on 'em…" },
+        label: { ru: "Подозр.", en: "Suspect" },
+        text: {
+          ru: "Слишком чистые плащи для ночной дороги. Проверь, не свежая ли под ними кровь.",
+          en: "Cloaks are too clean for night travelers. Check what's bleeding underneath.",
+        },
         style: "whisper",
       },
       {
         id: "grd-deal",
-        label: { ru: "Пропуск", en: "Deal" },
-        text: { ru: "За небольшую пошлину я могу закрыть глаза…", en: "For a small fee, I could look the other way…" },
+        label: { ru: "Взятка", en: "Bribe" },
+        text: {
+          ru: "Десять золотых в ладонь — и я не видел ни вас, ни трупа за углом.",
+          en: "Ten gold in my palm, and I never saw you—or the body round the corner.",
+        },
         style: "whisper",
       },
     ],
@@ -176,44 +239,65 @@ export const ARCHETYPE_PACKS: ArchetypePack[] = [
     phrases: [
       {
         id: "hro-spot",
-        label: { ru: "Внимание", en: "Alert" },
-        text: { ru: "Осторожно, впереди движение!", en: "Heads up, movement ahead!" },
-        style: "speech",
+        label: { ru: "Заметил", en: "Spot" },
+        text: {
+          ru: "Замри. Воздух тянет гарью и сталью — впереди кто-то ждёт.",
+          en: "Hold. Air reeks of ash and oil—something's waiting up ahead.",
+        },
+        style: "whisper",
       },
       {
         id: "hro-threat",
-        label: { ru: "Вызов", en: "Challenge" },
-        text: { ru: "Уходи с дороги — пока я добрый!", en: "Step aside — while I'm still feeling merciful!" },
+        label: { ru: "Предупр.", en: "Warn" },
+        text: {
+          ru: "Убери лапу с клинка. На этой неделе я уже закопал троих таких же упрямых.",
+          en: "Take your hand off that blade. I've buried three fools just as stubborn this week.",
+        },
         style: "speech",
       },
       {
         id: "hro-attack",
-        label: { ru: "Клич", en: "Battle Cry" },
-        text: { ru: "В бой! Мы не отступим ни на шаг!", en: "Charge! We yield not a single step!" },
+        label: { ru: "Натиск", en: "Charge" },
+        text: {
+          ru: "Сомкнуть строй! Руби под основание — пощады не будет!",
+          en: "Close the line! Hew them down—give no quarter!",
+        },
         style: "shout",
       },
       {
         id: "hro-hurt",
-        label: { ru: "Помощь", en: "Medic" },
-        text: { ru: "Я ранен! Прикройте меня!", en: "I'm hit! Cover me!" },
+        label: { ru: "Ранен", en: "Wounded" },
+        text: {
+          ru: "Кровь заливает глаза… Запри проход, не пусти их за спину!",
+          en: "Blood's blinding me… choke the pass, don't let 'em behind us!",
+        },
         style: "shout",
       },
       {
         id: "hro-gloat",
-        label: { ru: "Триумф", en: "Triumph" },
-        text: { ru: "И это всё, на что вы способны?", en: "Is that truly the best you can do?" },
+        label: { ru: "Итог", en: "Aftermath" },
+        text: {
+          ru: "Встань, кто дышит. Пожалеем мёртвых, когда выйдем из этой ямы.",
+          en: "Get up if you're breathing. We mourn the dead once we're out of this pit.",
+        },
         style: "speech",
       },
       {
         id: "hro-whisper",
-        label: { ru: "Шёпот", en: "Whisper" },
-        text: { ru: "Держимся в тени. Бьём по сигналу.", en: "Stay in the shadows. Strike on my mark." },
+        label: { ru: "Тактика", en: "Tactic" },
+        text: {
+          ru: "Сними часового тихо. Поднимет ор — выжжем весь барак дотла.",
+          en: "Take the sentry out silent. If he yells, we burn the whole barracks.",
+        },
         style: "whisper",
       },
       {
         id: "hro-deal",
-        label: { ru: "Перегов.", en: "Negotiate" },
-        text: { ru: "Может, договоримся без кровопролития?", en: "Perhaps we can settle this without blood?" },
+        label: { ru: "Допрос", en: "Parley" },
+        text: {
+          ru: "Отвечай быстро и без лжи. Моё терпение кончилось два трупа назад.",
+          en: "Talk fast and don't lie. My mercy ran out two corpses ago.",
+        },
         style: "speech",
       },
     ],
@@ -226,43 +310,64 @@ export const ARCHETYPE_PACKS: ArchetypePack[] = [
       {
         id: "vil-spot",
         label: { ru: "Встреча", en: "Greet" },
-        text: { ru: "Наконец-то вы пришли… как предсказуемо.", en: "At last you arrive… how predictable." },
+        text: {
+          ru: "Так далеко шли… и всё равно принесли мне лишь собственную агонию.",
+          en: "You bled so far to get here… only to lay your agony at my feet.",
+        },
         style: "speech",
       },
       {
         id: "vil-threat",
         label: { ru: "Угроза", en: "Threat" },
-        text: { ru: "Вы умрёте здесь, и никто не услышит криков.", en: "You will die here, and none shall hear you scream." },
+        text: {
+          ru: "Сразу вы не умрёте. Хочу проверить, на какой день сломается ваша воля.",
+          en: "You won't die quickly. I'm curious which day breaks your mind.",
+        },
         style: "speech",
       },
       {
         id: "vil-attack",
         label: { ru: "Приказ", en: "Command" },
-        text: { ru: "Уничтожьте этих глупцов! Пощады не будет!", en: "Crush these fools! Leave no mercy!" },
+        text: {
+          ru: "Отрежьте им языки, чтобы не портили тишину визгом. Тела — в ров.",
+          en: "Cut out their tongues before they spoil the silence with prayers. Dump the rest.",
+        },
         style: "shout",
       },
       {
         id: "vil-hurt",
         label: { ru: "Ярость", en: "Fury" },
-        text: { ru: "Невозможно! Вы заплатите за каждую царапину!", en: "Impossible! You will pay for every scratch!" },
+        text: {
+          ru: "Смеете пачкать мой камень своей дешёвой кровью?! Сожгите их заживо!",
+          en: "You dare foul my stone with your cheap blood?! Burn them alive!",
+        },
         style: "shout",
       },
       {
         id: "vil-gloat",
-        label: { ru: "Злорад.", en: "Gloat" },
-        text: { ru: "Ваши жалкие надежды рассыпаются в прах.", en: "Your pathetic hopes crumble to dust." },
+        label: { ru: "Презр.", en: "Scorn" },
+        text: {
+          ru: "Ваши имена сгниют раньше, чем остынут кости. Вы даже не строка в хронике.",
+          en: "Your names will rot before your bones grow cold. Not even a footnote.",
+        },
         style: "speech",
       },
       {
         id: "vil-whisper",
-        label: { ru: "Шёпот", en: "Whisper" },
-        text: { ru: "Один из вас уже предал остальных…", en: "One of you has already betrayed the rest…" },
+        label: { ru: "Сомнение", en: "Doubt" },
+        text: {
+          ru: "Взгляни на своего соратника… За сколько монет он уже продал твою шею?",
+          en: "Look at the ally beside you… how much silver did your throat cost?",
+        },
         style: "whisper",
       },
       {
         id: "vil-deal",
-        label: { ru: "Искуш.", en: "Offer" },
-        text: { ru: "Преклоните колено — и я подарю вам власть.", en: "Kneel before me, and power shall be yours." },
+        label: { ru: "Искуш.", en: "Bargain" },
+        text: {
+          ru: "Перережь им глотки сам — и я позволю выбрать, как сдохнешь ты.",
+          en: "Slit their throats yourself, and I'll let you choose the manner of your own death.",
+        },
         style: "speech",
       },
     ],
