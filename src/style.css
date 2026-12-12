@@ -437,28 +437,29 @@ textarea {
 /* MACROS */
 .archetype-bar {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
 }
 
 .arch-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 5px 2px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-muted);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 9px;
   cursor: pointer;
 }
 
-.arch-btn .arch-icon {
-  font-size: 16px;
-  line-height: 1;
+.arch-icon-svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 .arch-btn.active {
@@ -466,6 +467,52 @@ textarea {
   background: var(--surface-hover);
   color: var(--text);
   font-weight: 600;
+}
+
+.custom-macro-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.custom-macro-top {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px;
+}
+
+.custom-macro-top select {
+  padding: 4px 5px;
+  font-size: 11px;
+}
+
+.macro-row-wrap {
+  display: flex;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.macro-row-wrap .macro-btn {
+  flex: 1;
+}
+
+.macro-del-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 0 7px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.macro-del-btn:hover {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
 .macros-hint {

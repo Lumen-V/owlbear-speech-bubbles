@@ -25,7 +25,15 @@ import {
   saveDialogues,
 } from "./dialogues";
 import { getInitialLang, Lang, saveLang, TRANSLATIONS } from "./i18n";
-import { ARCHETYPE_PACKS, ArchetypeId } from "./macros";
+import {
+  ARCHETYPE_PACKS,
+  ArchetypeId,
+  CUSTOM_PACK_SVG,
+  CustomMacroItem,
+  loadCustomMacros,
+  MacroPhrase,
+  saveCustomMacros,
+} from "./macros";
 
 type TabId = "chat" | "macros" | "dialogues";
 
@@ -69,6 +77,11 @@ const activeList = document.getElementById("active-list") as HTMLUListElement;
 const clearAllBtn = document.getElementById("clear-all-btn") as HTMLButtonElement;
 
 const archetypeBar = document.getElementById("archetype-bar") as HTMLDivElement;
+const customMacroForm = document.getElementById("custom-macro-form") as HTMLDivElement;
+const customMacroLabel = document.getElementById("custom-macro-label") as HTMLInputElement;
+const customMacroStyle = document.getElementById("custom-macro-style") as HTMLSelectElement;
+const customMacroAdd = document.getElementById("custom-macro-add") as HTMLButtonElement;
+const customMacroText = document.getElementById("custom-macro-text") as HTMLInputElement;
 const macrosHint = document.getElementById("macros-hint") as HTMLDivElement;
 const macrosList = document.getElementById("macros-list") as HTMLDivElement;
 
@@ -100,6 +113,7 @@ let dialogues: DialogueScript[] = loadDialogues();
 let activeDialogueId: string | null = dialogues[0]?.id ?? null;
 let playingLineIdx: number | null = null;
 let dialogueTimer: number | null = null;
+let customMacros: CustomMacroItem[] = loadCustomMacros();
 
 function loadSavedListenerToken(): string | null {
   try {
@@ -151,6 +165,16 @@ function applyLanguage(): void {
   tabMacros.textContent = tr.tabs.macros;
   tabDialogues.textContent = tr.tabs.dialogues;
   macrosHint.textContent = tr.macrosHint;
+  customMacroLabel.placeholder = tr.macroLabelPlaceholder;
+  customMacroText.placeholder = tr.macroTextPlaceholder;
+  customMacroAdd.textContent = tr.macroAddBtn;
+  customMacroStyle.innerHTML = "";
+  (["speech", "whisper", "shout", "thought"] as BubbleStylePreset[]).forEach((st) => {
+    const opt = document.createElement("option");
+    opt.value = st;
+    opt.textContent = tr.styles[st];
+    customMacroStyle.appendChild(opt);
+  });
   dialogueNewBtn.textContent = tr.dialogueNewBtn;
   dialogueNameInput.placeholder = tr.dialogueNamePlaceholder;
   dialogueAddLineBtn.textContent = tr.dialogueAddLine;
@@ -296,11 +320,12 @@ function renderListenerOptions(): void {
 function renderMacros(): void {
   const tr = t();
   archetypeBar.innerHTML = "";
+
   for (const pack of ARCHETYPE_PACKS) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `arch-btn ${pack.id === currentArchetype ? "active" : ""}`;
-    btn.innerHTML = `<span class="arch-icon">${pack.icon}</span><span>${pack.name[currentLang]}</span>`;
+    btn.innerHTML = `<span class="arch-icon-svg">${pack.svg}</span><span>${pack.name[currentLang]}</span>`;
     btn.addEventListener("click", () => {
       currentArchetype = pack.id;
       renderMacros();
@@ -308,26 +333,68 @@ function renderMacros(): void {
     archetypeBar.appendChild(btn);
   }
 
-  const activePack =
-    ARCHETYPE_PACKS.find((p) => p.id === currentArchetype) ?? ARCHETYPE_PACKS[0];
+  // Custom macros tab button
+  const customBtn = document.createElement("button");
+  customBtn.type = "button";
+  customBtn.className = `arch-btn ${currentArchetype === "custom" ? "active" : ""}`;
+  customBtn.innerHTML = `<span class="arch-icon-svg">${CUSTOM_PACK_SVG}</span><span>${tr.customPackName}</span>`;
+  customBtn.addEventListener("click", () => {
+    currentArchetype = "custom";
+    renderMacros();
+  });
+  archetypeBar.appendChild(customBtn);
+
+  const isCustom = currentArchetype === "custom";
+  customMacroForm.classList.toggle("hidden", !isCustom);
+
   const hasToken =
     sceneReady &&
     selectedTokenId !== null &&
     tokens.some((tk) => tk.id === selectedTokenId);
 
+  const phrases: MacroPhrase[] = isCustom
+    ? customMacros.map((cm) => ({
+        id: cm.id,
+        label: { ru: cm.label, en: cm.label },
+        text: { ru: cm.text, en: cm.text },
+        style: cm.style,
+        isCustom: true,
+      }))
+    : (ARCHETYPE_PACKS.find((p) => p.id === currentArchetype) ?? ARCHETYPE_PACKS[0])
+        .phrases;
+
   macrosList.innerHTML = "";
-  for (const phrase of activePack.phrases) {
+  if (isCustom && phrases.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "macros-hint";
+    empty.textContent = tr.macroEmptyCustom;
+    macrosList.appendChild(empty);
+    return;
+  }
+
+  for (const phrase of phrases) {
+    const row = document.createElement("div");
+    row.className = "macro-row-wrap";
+
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "macro-btn";
     btn.disabled = !hasToken;
-    btn.innerHTML = `
-      <div class="macro-head">
-        <span>${phrase.label[currentLang]}</span>
-        <span class="macro-style-tag">${tr.styles[phrase.style]}</span>
-      </div>
-      <div class="macro-text">${phrase.text[currentLang]}</div>
-    `;
+
+    const head = document.createElement("div");
+    head.className = "macro-head";
+    const lblSpan = document.createElement("span");
+    lblSpan.textContent = phrase.label[currentLang];
+    const styleSpan = document.createElement("span");
+    styleSpan.className = "macro-style-tag";
+    styleSpan.textContent = tr.styles[phrase.style];
+    head.append(lblSpan, styleSpan);
+
+    const txtDiv = document.createElement("div");
+    txtDiv.className = "macro-text";
+    txtDiv.textContent = phrase.text[currentLang];
+
+    btn.append(head, txtDiv);
     btn.addEventListener("click", () => {
       const token = tokens.find((tk) => tk.id === selectedTokenId);
       if (!token || !sceneReady) return;
@@ -345,7 +412,23 @@ function renderMacros(): void {
         },
       });
     });
-    macrosList.appendChild(btn);
+
+    row.appendChild(btn);
+
+    if (phrase.isCustom) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "macro-del-btn";
+      del.textContent = "×";
+      del.addEventListener("click", () => {
+        customMacros = customMacros.filter((m) => m.id !== phrase.id);
+        saveCustomMacros(customMacros);
+        renderMacros();
+      });
+      row.appendChild(del);
+    }
+
+    macrosList.appendChild(row);
   }
 }
 
@@ -832,6 +915,24 @@ function setupDomEvents(): void {
 
   dialogueStopBtn.addEventListener("click", () => {
     stopDialoguePlayback();
+  });
+
+  customMacroAdd.addEventListener("click", () => {
+    const text = customMacroText.value.trim();
+    if (!text) return;
+    const label =
+      customMacroLabel.value.trim() ||
+      (text.length > 14 ? `${text.slice(0, 14)}…` : text);
+    customMacros.unshift({
+      id: crypto.randomUUID(),
+      label,
+      text,
+      style: customMacroStyle.value as BubbleStylePreset,
+    });
+    saveCustomMacros(customMacros);
+    customMacroLabel.value = "";
+    customMacroText.value = "";
+    renderMacros();
   });
 }
 

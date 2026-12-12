@@ -40,6 +40,11 @@ export interface Translations {
     dialogues: string;
   };
   macrosHint: string;
+  customPackName: string;
+  macroLabelPlaceholder: string;
+  macroTextPlaceholder: string;
+  macroAddBtn: string;
+  macroEmptyCustom: string;
   dialogueNewBtn: string;
   dialogueNamePlaceholder: string;
   dialogueAddLine: string;
@@ -91,6 +96,11 @@ const RU: Translations = {
     dialogues: "Диалоги",
   },
   macrosHint: "Нажмите на фразу — выбранный персонаж сразу произнесёт её:",
+  customPackName: "Свои",
+  macroLabelPlaceholder: "Название (напр. Пароль)",
+  macroTextPlaceholder: "Текст макроса…",
+  macroAddBtn: "+ Добавить",
+  macroEmptyCustom: "Пока нет своих макросов — добавьте первый выше.",
   dialogueNewBtn: "+ Новый диалог",
   dialogueNamePlaceholder: "Название сцены (напр. Засада)",
   dialogueAddLine: "+ Реплика",
@@ -142,6 +152,11 @@ const EN: Translations = {
     dialogues: "Dialogues",
   },
   macrosHint: "Click any phrase — the selected character speaks it immediately:",
+  customPackName: "Custom",
+  macroLabelPlaceholder: "Label (e.g. Password)",
+  macroTextPlaceholder: "Macro phrase…",
+  macroAddBtn: "+ Add",
+  macroEmptyCustom: "No custom macros yet — create one above.",
   dialogueNewBtn: "+ New Dialogue",
   dialogueNamePlaceholder: "Scene name (e.g. Ambush)",
   dialogueAddLine: "+ Line",
