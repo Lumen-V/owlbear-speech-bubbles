@@ -12,6 +12,7 @@ export interface Translations {
   noTokens: string;
   noScene: string;
   unnamedToken: string;
+  hiddenTag: string;
   messagePlaceholder: string;
   styles: {
     speech: string;
@@ -72,6 +73,7 @@ const RU: Translations = {
   noTokens: "На сцене нет токенов персонажей",
   noScene: "Сцена не открыта",
   unnamedToken: "Безымянный токен",
+  hiddenTag: "скрыт",
   messagePlaceholder: "Что говорит персонаж? (Enter — отправить, Shift+Enter — перенос)",
   styles: {
     speech: "Речь",
@@ -132,6 +134,7 @@ const EN: Translations = {
   noTokens: "No character tokens on this scene",
   noScene: "No active scene",
   unnamedToken: "Unnamed token",
+  hiddenTag: "hidden",
   messagePlaceholder: "What does the character say? (Enter to send, Shift+Enter for newline)",
   styles: {
     speech: "Speech",

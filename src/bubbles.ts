@@ -1,4 +1,5 @@
 import OBR, {
+  AttachmentBehavior,
   buildLabel,
   isImage,
   Item,
@@ -133,13 +134,51 @@ interface ActiveAnimation {
 const activeAnimations = new Map<string, ActiveAnimation>();
 const typingTimers = new Map<string, number>();
 
+function getTypingItemId(tokenId: string): string {
+  return `${EXTENSION_ID}/typing-${tokenId}`;
+}
+
+function getTokenIdFromTypingItemId(itemId: string): string | null {
+  const prefix = `${EXTENSION_ID}/typing-`;
+  return itemId.startsWith(prefix) ? itemId.slice(prefix.length) : null;
+}
+
+async function clearTypingIndicator(tokenId: string): Promise<void> {
+  const typingId = getTypingItemId(tokenId);
+  const prevTimer = typingTimers.get(typingId);
+  if (prevTimer !== undefined) {
+    window.clearTimeout(prevTimer);
+    typingTimers.delete(typingId);
+  }
+  try {
+    await OBR.scene.local.deleteItems([typingId]);
+  } catch {
+    // ignore
+  }
+}
+
+async function hasOtherGmInParty(): Promise<boolean> {
+  try {
+    const [myConnId, players] = await Promise.all([
+      OBR.player.getConnectionId(),
+      OBR.party.getPlayers(),
+    ]);
+    return players.some(
+      (p) => p.role === "GM" && p.connectionId !== myConnId
+    );
+  } catch {
+    // Fail-closed: treat as no other GM when unable to verify
+    return false;
+  }
+}
+
 export async function renderTypingIndicator(
   payload: TypingBroadcastPayload
 ): Promise<void> {
   const ready = await OBR.scene.isReady();
   if (!ready) return;
 
-  const typingId = `${EXTENSION_ID}/typing-${payload.tokenId}`;
+  const typingId = getTypingItemId(payload.tokenId);
   const prevTimer = typingTimers.get(typingId);
   if (prevTimer !== undefined) {
     window.clearTimeout(prevTimer);
@@ -155,15 +194,26 @@ export async function renderTypingIndicator(
     return;
   }
 
+  const [speakers, role] = await Promise.all([
+    OBR.scene.items.getItems((item) => item.id === payload.tokenId),
+    OBR.player.getRole(),
+  ]);
+  const speaker = speakers[0];
+  if (!speaker || (role !== "GM" && !speaker.visible)) {
+    try {
+      await OBR.scene.local.deleteItems([typingId]);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+
   for (const anim of activeAnimations.values()) {
     if (anim.tokenId === payload.tokenId) return;
   }
 
-  const speakers = await OBR.scene.items.getItems(
-    (item) => item.id === payload.tokenId
-  );
-  const speaker = speakers[0];
-  if (!speaker) return;
+  const disableAttachment: AttachmentBehavior[] =
+    role === "GM" ? ["ROTATION", "SCALE", "VISIBLE"] : ["ROTATION", "SCALE"];
 
   const bounds = await OBR.scene.items.getItemBounds([speaker.id]);
   const existing = await OBR.scene.local.getItems((i) => i.id === typingId);
@@ -174,7 +224,7 @@ export async function renderTypingIndicator(
       .plainText("...")
       .position({ x: bounds.center.x, y: bounds.min.y - 12 })
       .attachedTo(payload.tokenId)
-      .disableAttachmentBehavior(["ROTATION", "SCALE"])
+      .disableAttachmentBehavior(disableAttachment)
       .layer("TEXT")
       .locked(true)
       .disableHit(true)
@@ -189,6 +239,11 @@ export async function renderTypingIndicator(
       .pointerWidth(10)
       .pointerHeight(8)
       .build();
+    if (role !== "GM") {
+      const [freshSpeaker] = await OBR.scene.items.getItems([payload.tokenId]);
+      if (!freshSpeaker || !freshSpeaker.visible) return;
+    }
+
     await OBR.scene.local.addItems([label]);
   }
 
@@ -204,10 +259,22 @@ export async function broadcastTyping(
   tokenName: string,
   active: boolean
 ): Promise<void> {
-  const senderPlayerId = await OBR.player.getId();
+  const [senderPlayerId, role, speakers] = await Promise.all([
+    OBR.player.getId(),
+    OBR.player.getRole(),
+    OBR.scene.items.getItems([tokenId]),
+  ]);
+  const speaker = speakers[0];
+  if (!speaker) return;
+
+  if (!speaker.visible) {
+    if (role !== "GM") return;
+    if (!(await hasOtherGmInParty())) return;
+  }
+
   const payload: TypingBroadcastPayload = {
     tokenId,
-    tokenName,
+    tokenName: speaker.visible ? tokenName : "",
     senderPlayerId,
     active,
   };
@@ -356,6 +423,73 @@ export async function clearAllLocalBubbles(): Promise<void> {
   }
 }
 
+export async function removeBubblesForHiddenTokens(
+  sceneItems?: Item[]
+): Promise<boolean> {
+  const ready = await OBR.scene.isReady();
+  if (!ready) return false;
+
+  const role = await OBR.player.getRole();
+  if (role === "GM") return false;
+
+  const items = sceneItems ?? (await OBR.scene.items.getItems());
+  const visibleIds = new Set(
+    items.filter((item) => item.visible).map((item) => item.id)
+  );
+
+  const localItems = await OBR.scene.local.getItems(
+    (item) =>
+      getBubbleMetadata(item) !== null ||
+      getTokenIdFromTypingItemId(item.id) !== null
+  );
+
+  const bubbleIdsToRemove: string[] = [];
+  const typingTokenIdsToRemove: string[] = [];
+
+  for (const item of localItems) {
+    const meta = getBubbleMetadata(item);
+    if (meta && !visibleIds.has(meta.tokenId)) {
+      bubbleIdsToRemove.push(item.id);
+      continue;
+    }
+    const typingTokenId = getTokenIdFromTypingItemId(item.id);
+    if (typingTokenId && !visibleIds.has(typingTokenId)) {
+      typingTokenIdsToRemove.push(typingTokenId);
+    }
+  }
+
+  for (const [bubbleId, anim] of Array.from(activeAnimations.entries())) {
+    if (!visibleIds.has(anim.tokenId) && !bubbleIdsToRemove.includes(bubbleId)) {
+      bubbleIdsToRemove.push(bubbleId);
+    }
+  }
+
+  for (const bubbleId of bubbleIdsToRemove) {
+    cancelAnimation(bubbleId);
+  }
+  const typingIdsToDelete = typingTokenIdsToRemove.map((tokenId) => {
+    const id = getTypingItemId(tokenId);
+    const prevTimer = typingTimers.get(id);
+    if (prevTimer !== undefined) {
+      window.clearTimeout(prevTimer);
+      typingTimers.delete(id);
+    }
+    return id;
+  });
+
+  const idsToDelete = [...bubbleIdsToRemove, ...typingIdsToDelete];
+  if (idsToDelete.length > 0) {
+    try {
+      await OBR.scene.local.deleteItems(idsToDelete);
+    } catch {
+      // ignore if already deleted or scene closed
+    }
+    return bubbleIdsToRemove.length > 0;
+  }
+
+  return false;
+}
+
 export async function pruneExpiredLocalBubbles(): Promise<Label[]> {
   const items = await OBR.scene.local.getItems<Label>(
     (item): item is Label =>
@@ -456,11 +590,17 @@ export async function renderReceivedSpeechBubble(
   const ready = await OBR.scene.isReady();
   if (!ready) return null;
 
-  const speakerItems = await OBR.scene.items.getItems(
-    (item) => item.id === payload.tokenId
-  );
+  const [speakerItems, role] = await Promise.all([
+    OBR.scene.items.getItems((item) => item.id === payload.tokenId),
+    OBR.player.getRole(),
+  ]);
   const speaker = speakerItems[0];
-  if (!speaker) return null;
+
+  // Clear typing indicator if active
+  await clearTypingIndicator(payload.tokenId);
+
+  // Never render or log bubbles for missing tokens, or hidden tokens for non-GM players
+  if (!speaker || (role !== "GM" && !speaker.visible)) return null;
 
   const bounds = await OBR.scene.items.getItemBounds([speaker.id]);
   const heardText = await resolveListenerText(
@@ -468,15 +608,6 @@ export async function renderReceivedSpeechBubble(
     bounds.center,
     listenerTokenId
   );
-
-  // Clear typing indicator if active
-  const typingId = `${EXTENSION_ID}/typing-${payload.tokenId}`;
-  const tTimer = typingTimers.get(typingId);
-  if (tTimer !== undefined) {
-    window.clearTimeout(tTimer);
-    typingTimers.delete(typingId);
-  }
-  await OBR.scene.local.deleteItems([typingId]).catch(() => {});
 
   // Too far away to hear anything
   if (heardText === null) return null;
@@ -516,6 +647,9 @@ export async function renderReceivedSpeechBubble(
     expiresAt: Date.now() + payload.durationMs,
   };
 
+  const disableAttachment: AttachmentBehavior[] =
+    role === "GM" ? ["ROTATION", "SCALE", "VISIBLE"] : ["ROTATION", "SCALE"];
+
   const label = buildLabel()
     .id(payload.bubbleId)
     .name(`${bubbleLabelPrefix}: ${payload.tokenName}`)
@@ -525,7 +659,7 @@ export async function renderReceivedSpeechBubble(
       y: bounds.min.y - 12,
     })
     .attachedTo(payload.tokenId)
-    .disableAttachmentBehavior(["ROTATION", "SCALE"])
+    .disableAttachmentBehavior(disableAttachment)
     .layer("TEXT")
     .locked(true)
     .disableHit(true)
@@ -546,6 +680,11 @@ export async function renderReceivedSpeechBubble(
       [BUBBLE_META_KEY]: metadata,
     })
     .build();
+
+  if (role !== "GM") {
+    const [freshSpeaker] = await OBR.scene.items.getItems([payload.tokenId]);
+    if (!freshSpeaker || !freshSpeaker.visible) return null;
+  }
 
   await OBR.scene.local.addItems([label]);
 
@@ -632,11 +771,24 @@ export async function broadcastSpeechBubble(params: {
   showName: boolean;
   distance: DistanceConfig;
 }): Promise<void> {
-  const senderPlayerId = await OBR.player.getId();
+  const [senderPlayerId, role, latestItems] = await Promise.all([
+    OBR.player.getId(),
+    OBR.player.getRole(),
+    OBR.scene.items.getItems([params.token.id]),
+  ]);
+  const token = latestItems[0];
+  if (!token) return;
+
+  // Non-GM players cannot broadcast bubbles from hidden tokens
+  if (role !== "GM" && !token.visible) return;
+
+  const destination =
+    token.visible || (await hasOtherGmInParty()) ? "ALL" : "LOCAL";
+
   const payload: SpeechBroadcastPayload = {
     bubbleId: crypto.randomUUID(),
-    tokenId: params.token.id,
-    tokenName: getTokenDisplayName(params.token),
+    tokenId: token.id,
+    tokenName: getTokenDisplayName(token),
     senderPlayerId,
     rawText: params.text.trim(),
     preset: params.preset,
@@ -646,9 +798,7 @@ export async function broadcastSpeechBubble(params: {
     distance: params.distance,
   };
 
-  await OBR.broadcast.sendMessage(CHANNEL_SAY, payload, {
-    destination: "ALL",
-  });
+  await OBR.broadcast.sendMessage(CHANNEL_SAY, payload, { destination });
 }
 
 export async function broadcastDismissBubble(bubbleId: string): Promise<void> {

@@ -17,6 +17,7 @@ import {
   getBubbleMetadata,
   getTokenDisplayName,
   pruneExpiredLocalBubbles,
+  removeBubblesForHiddenTokens,
   removeLocalBubble,
   renderReceivedSpeechBubble,
   renderTypingIndicator,
@@ -129,6 +130,7 @@ let listenerTokenId: string | null = loadSavedListenerToken();
 let selectedStyle: BubbleStylePreset = "speech";
 let selectedColor: BubbleColorTheme = "default";
 let sceneReady = false;
+let playerRole: "GM" | "PLAYER" = "PLAYER";
 let currentSelection: string[] = [];
 let logEntries: LogEntry[] = [];
 let lastTypingSentAt = 0;
@@ -327,6 +329,15 @@ function updateSelectionHint(): void {
   }
 }
 
+function formatTokenOptionLabel(token: Image): string {
+  const tr = t();
+  const baseName = getTokenDisplayName(token, tr.unnamedToken);
+  if (playerRole === "GM" && !token.visible) {
+    return `${baseName} (${tr.hiddenTag})`;
+  }
+  return baseName;
+}
+
 function renderTokenOptions(): void {
   const tr = t();
   const previousId = selectedTokenId;
@@ -348,7 +359,7 @@ function renderTokenOptions(): void {
   for (const token of tokens) {
     const option = document.createElement("option");
     option.value = token.id;
-    option.textContent = getTokenDisplayName(token, tr.unnamedToken);
+    option.textContent = formatTokenOptionLabel(token);
     characterSelect.appendChild(option);
   }
 
@@ -374,7 +385,7 @@ function renderListenerOptions(): void {
   for (const token of tokens) {
     const opt = document.createElement("option");
     opt.value = token.id;
-    opt.textContent = getTokenDisplayName(token, tr.unnamedToken);
+    opt.textContent = formatTokenOptionLabel(token);
     listenerSelect.appendChild(opt);
   }
 
@@ -598,7 +609,7 @@ function renderDialogueLines(): void {
     for (const tk of tokens) {
       const opt = document.createElement("option");
       opt.value = tk.id;
-      opt.textContent = getTokenDisplayName(tk, tr.unnamedToken);
+      opt.textContent = formatTokenOptionLabel(tk);
       tokenSel.appendChild(opt);
     }
     tokenSel.value = line.tokenId;
@@ -712,6 +723,9 @@ async function refreshTokens(): Promise<void> {
   const allImages = await OBR.scene.items.getItems<Image>(isImage);
 
   const filtered = allImages.filter((item) => {
+    if (playerRole !== "GM" && !item.visible) {
+      return false;
+    }
     if (includeAll) {
       return (
         item.layer === "CHARACTER" ||
@@ -756,7 +770,12 @@ async function refreshActiveBubbles(): Promise<void> {
 
     const span = document.createElement("span");
     span.className = "active-item-text";
-    span.textContent = `${meta.tokenName}: ${meta.previewText}`;
+    const speakerToken = tokens.find((tk) => tk.id === meta.tokenId);
+    const hiddenSuffix =
+      playerRole === "GM" && speakerToken && !speakerToken.visible
+        ? ` (${t().hiddenTag})`
+        : "";
+    span.textContent = `${meta.tokenName}${hiddenSuffix}: ${meta.previewText}`;
     span.title = span.textContent;
 
     const closeBtn = document.createElement("button");
@@ -828,6 +847,7 @@ async function registerContextMenu(): Promise<void> {
     onClick(context) {
       const token = context.items[0];
       if (!token) return;
+      if (playerRole !== "GM" && !token.visible) return;
       selectedTokenId = token.id;
       if (tokens.some((tk) => tk.id === token.id)) {
         characterSelect.value = token.id;
@@ -1042,8 +1062,8 @@ async function init(): Promise<void> {
 
     await registerContextMenu();
 
-    const role = await OBR.player.getRole();
-    if (role === "GM") {
+    playerRole = await OBR.player.getRole();
+    if (playerRole === "GM") {
       listenerRow.classList.add("hidden");
     }
 
@@ -1082,6 +1102,9 @@ async function init(): Promise<void> {
     const onSceneState = async (ready: boolean) => {
       sceneReady = ready;
       sceneWarning.classList.toggle("hidden", ready);
+      if (ready && playerRole !== "GM") {
+        await removeBubblesForHiddenTokens();
+      }
       await refreshTokens();
       await refreshActiveBubbles();
       if (ready) {
@@ -1095,8 +1118,15 @@ async function init(): Promise<void> {
       void onSceneState(ready);
     });
 
-    OBR.scene.items.onChange(() => {
+    OBR.scene.items.onChange((items) => {
       void refreshTokens();
+      if (playerRole !== "GM") {
+        void removeBubblesForHiddenTokens(items).then((removed) => {
+          if (removed) return refreshActiveBubbles();
+        });
+      } else {
+        void refreshActiveBubbles();
+      }
     });
 
     OBR.scene.local.onChange(() => {
@@ -1104,6 +1134,21 @@ async function init(): Promise<void> {
     });
 
     OBR.player.onChange((player) => {
+      if (player.role !== playerRole) {
+        playerRole = player.role;
+        listenerRow.classList.toggle(
+          "hidden",
+          playerRole === "GM" || !distanceEnabledCheckbox.checked
+        );
+        void refreshTokens();
+        if (playerRole !== "GM") {
+          void removeBubblesForHiddenTokens().then((removed) => {
+            if (removed) return refreshActiveBubbles();
+          });
+        } else {
+          void refreshActiveBubbles();
+        }
+      }
       syncFromSelection(player.selection);
     });
   });
