@@ -32,9 +32,33 @@
           <div class="avatar-placeholder" id="avatar-wrap">?</div>
           <div class="character-select-wrap">
             <select id="character-select" aria-label="Character"></select>
-            <span class="hint" id="selection-hint">Можно также кликнуть токен на карте</span>
+            <div class="char-meta-row">
+              <span class="hint" id="selection-hint">Можно также кликнуть токен на карте</span>
+              <button type="button" id="lock-char-btn" class="lock-btn hidden">
+                <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+                <span id="lock-char-text">Закрепить</span>
+              </button>
+              <span id="locked-badge" class="locked-badge hidden">
+                <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+                <span id="locked-badge-text">Закреплён</span>
+              </span>
+            </div>
           </div>
         </div>
+        <div id="lock-confirm-bar" class="lock-confirm-bar hidden">
+          <div id="lock-confirm-text" class="lock-confirm-text"></div>
+          <div class="lock-confirm-actions">
+            <button type="button" id="lock-confirm-btn" class="mini-action-btn primary">Закрепить</button>
+            <button type="button" id="lock-cancel-btn" class="mini-action-btn">Отмена</button>
+          </div>
+        </div>
+        <div id="lock-notice" class="lock-notice hidden"></div>
       </section>
 
       <nav class="tabs" id="main-tabs">
@@ -42,6 +66,7 @@
         <button type="button" class="tab-btn" data-tab="macros" id="tab-macros">Макросы</button>
         <button type="button" class="tab-btn" data-tab="dialogues" id="tab-dialogues">Диалоги</button>
         <button type="button" class="tab-btn" data-tab="log" id="tab-log">Лог</button>
+        <button type="button" class="tab-btn hidden" data-tab="players" id="tab-players">Игроки</button>
       </nav>
 
       <!-- TAB 1: CHAT -->
@@ -175,6 +200,17 @@
         </div>
         <div id="log-empty" class="macros-hint"></div>
         <ul id="log-list" class="log-list"></ul>
+      </div>
+
+      <!-- TAB 5: GM PLAYERS / CHARACTER LOCKS -->
+      <div id="panel-players" class="tab-panel hidden">
+        <div class="active-header">
+          <span id="players-header-text">Закреплённые персонажи</span>
+          <button type="button" id="players-unlock-all-btn" class="link-btn hidden">Разблокировать всех</button>
+        </div>
+        <div id="players-hint" class="macros-hint"></div>
+        <div id="players-empty" class="macros-hint hidden"></div>
+        <ul id="players-list" class="players-list"></ul>
       </div>
     </div>
 

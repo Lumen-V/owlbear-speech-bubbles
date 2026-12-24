@@ -1,5 +1,23 @@
 import "./style.css";
-import OBR, { Image, isImage, Theme } from "@owlbear-rodeo/sdk";
+import OBR, { Image, isImage, Player, Theme } from "@owlbear-rodeo/sdk";
+import {
+  CHANNEL_LOCK_SYNC,
+  CharacterLockEntry,
+  claimCharacterLock,
+  clearMyLocalAndPlayerLock,
+  findOtherOwnerOfToken,
+  gmPersistIncomingLock,
+  gmUnlockAll,
+  gmUnlockPlayer,
+  loadLocalLock,
+  LockSyncMessage,
+  mergeEffectiveLocks,
+  readPlayerLockMeta,
+  readRoomLockState,
+  resolveLockedTokenOnScene,
+  RoomLockState,
+  saveLocalLock,
+} from "./characterLock";
 import {
   broadcastClearAll,
   broadcastDismissBubble,
@@ -41,7 +59,7 @@ import {
   saveCustomMacros,
 } from "./macros";
 
-type TabId = "chat" | "macros" | "dialogues" | "log";
+type TabId = "chat" | "macros" | "dialogues" | "log" | "players";
 
 interface LogEntry {
   time: string;
@@ -59,16 +77,27 @@ const sceneWarning = document.getElementById("scene-warning") as HTMLDivElement;
 const avatarWrap = document.getElementById("avatar-wrap") as HTMLDivElement;
 const characterSelect = document.getElementById("character-select") as HTMLSelectElement;
 const selectionHint = document.getElementById("selection-hint") as HTMLSpanElement;
+const lockCharBtn = document.getElementById("lock-char-btn") as HTMLButtonElement;
+const lockCharText = document.getElementById("lock-char-text") as HTMLSpanElement;
+const lockedBadge = document.getElementById("locked-badge") as HTMLSpanElement;
+const lockedBadgeText = document.getElementById("locked-badge-text") as HTMLSpanElement;
+const lockConfirmBar = document.getElementById("lock-confirm-bar") as HTMLDivElement;
+const lockConfirmText = document.getElementById("lock-confirm-text") as HTMLDivElement;
+const lockConfirmBtn = document.getElementById("lock-confirm-btn") as HTMLButtonElement;
+const lockCancelBtn = document.getElementById("lock-cancel-btn") as HTMLButtonElement;
+const lockNotice = document.getElementById("lock-notice") as HTMLDivElement;
 
 const mainTabs = document.getElementById("main-tabs") as HTMLElement;
 const tabChat = document.getElementById("tab-chat") as HTMLButtonElement;
 const tabMacros = document.getElementById("tab-macros") as HTMLButtonElement;
 const tabDialogues = document.getElementById("tab-dialogues") as HTMLButtonElement;
 const tabLog = document.getElementById("tab-log") as HTMLButtonElement;
+const tabPlayers = document.getElementById("tab-players") as HTMLButtonElement;
 const panelChat = document.getElementById("panel-chat") as HTMLDivElement;
 const panelMacros = document.getElementById("panel-macros") as HTMLDivElement;
 const panelDialogues = document.getElementById("panel-dialogues") as HTMLDivElement;
 const panelLog = document.getElementById("panel-log") as HTMLDivElement;
+const panelPlayers = document.getElementById("panel-players") as HTMLDivElement;
 
 const messageInput = document.getElementById("message-input") as HTMLTextAreaElement;
 const stylePills = document.getElementById("style-pills") as HTMLDivElement;
@@ -119,6 +148,12 @@ const logClearBtn = document.getElementById("log-clear-btn") as HTMLButtonElemen
 const logEmpty = document.getElementById("log-empty") as HTMLDivElement;
 const logList = document.getElementById("log-list") as HTMLUListElement;
 
+const playersHeaderText = document.getElementById("players-header-text") as HTMLSpanElement;
+const playersUnlockAllBtn = document.getElementById("players-unlock-all-btn") as HTMLButtonElement;
+const playersHint = document.getElementById("players-hint") as HTMLDivElement;
+const playersEmpty = document.getElementById("players-empty") as HTMLDivElement;
+const playersList = document.getElementById("players-list") as HTMLUListElement;
+
 const LISTENER_STORAGE_KEY = `${EXTENSION_ID}:listenerTokenId`;
 
 let currentLang: Lang = getInitialLang();
@@ -131,6 +166,17 @@ let selectedStyle: BubbleStylePreset = "speech";
 let selectedColor: BubbleColorTheme = "default";
 let sceneReady = false;
 let playerRole: "GM" | "PLAYER" = "PLAYER";
+let myPlayerId = "";
+let myPlayerName = "";
+let roomLockState: RoomLockState = { locks: {}, unlockedAt: {} };
+let partyPlayers: Player[] = [];
+let localMyLock: CharacterLockEntry | null = null;
+let effectiveLocks: Record<string, CharacterLockEntry> = {};
+let obrInitialized = false;
+let transientNoticeTimer: number | undefined;
+let transientNoticeText: string | null = null;
+let transientNoticeIsError = false;
+let pendingLockConfirm = false;
 let currentSelection: string[] = [];
 let logEntries: LogEntry[] = [];
 let lastTypingSentAt = 0;
@@ -167,7 +213,115 @@ function applyTheme(theme: Theme): void {
   document.documentElement.style.setProperty("--primary", theme.primary.main);
 }
 
+function getMyActiveLock(): CharacterLockEntry | null {
+  if (playerRole === "GM" || !myPlayerId) return null;
+  return effectiveLocks[myPlayerId] ?? null;
+}
+
+function getResolvedLockedToken(): Image | null {
+  const lock = getMyActiveLock();
+  if (!lock) return null;
+  return resolveLockedTokenOnScene(lock, tokens);
+}
+
+function getAllowedSpeakerToken(): Image | null {
+  if (!sceneReady) return null;
+  const myLock = getMyActiveLock();
+  if (myLock) {
+    return getResolvedLockedToken();
+  }
+  const token = tokens.find((tk) => tk.id === selectedTokenId) ?? null;
+  if (!token) return null;
+  if (
+    playerRole !== "GM" &&
+    findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens)
+  ) {
+    return null;
+  }
+  return token;
+}
+
+function showTransientLockNotice(text: string, isError = false): void {
+  transientNoticeText = text;
+  transientNoticeIsError = isError;
+  renderLockNotice();
+  window.clearTimeout(transientNoticeTimer);
+  transientNoticeTimer = window.setTimeout(() => {
+    transientNoticeText = null;
+    transientNoticeIsError = false;
+    renderLockNotice();
+  }, 4500);
+}
+
+function renderLockNotice(): void {
+  const myLock = getMyActiveLock();
+  if (transientNoticeText) {
+    lockNotice.textContent = transientNoticeText;
+    lockNotice.classList.toggle("error", transientNoticeIsError);
+    lockNotice.classList.remove("hidden");
+    return;
+  }
+  if (myLock && sceneReady && !getResolvedLockedToken()) {
+    lockNotice.textContent = t().lockMissingOnScene(myLock.tokenName);
+    lockNotice.classList.add("error");
+    lockNotice.classList.remove("hidden");
+    return;
+  }
+  lockNotice.classList.add("hidden");
+  lockNotice.classList.remove("error");
+}
+
+function recomputeEffectiveLocks(notifyOnUnlock = true): void {
+  const hadLock = Boolean(myPlayerId && effectiveLocks[myPlayerId]);
+  const prevLockedAt = myPlayerId ? (effectiveLocks[myPlayerId]?.lockedAt ?? 0) : 0;
+
+  if (
+    localMyLock &&
+    (roomLockState.unlockedAt[localMyLock.playerId] ?? 0) >= localMyLock.lockedAt
+  ) {
+    localMyLock = null;
+    if (obrInitialized) {
+      void clearMyLocalAndPlayerLock();
+    }
+  }
+
+  effectiveLocks = mergeEffectiveLocks(
+    roomLockState,
+    partyPlayers,
+    localMyLock,
+    myPlayerId
+  );
+
+  const nowHasLock = Boolean(myPlayerId && effectiveLocks[myPlayerId]);
+  if (nowHasLock) {
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
+  }
+  if (
+    notifyOnUnlock &&
+    playerRole !== "GM" &&
+    hadLock &&
+    !nowHasLock &&
+    prevLockedAt > 0
+  ) {
+    showTransientLockNotice(t().lockUnlockedNotice, false);
+  }
+}
+
+function updateRoleUi(): void {
+  const isGm = playerRole === "GM";
+  tabPlayers.classList.toggle("hidden", !isGm);
+  mainTabs.classList.toggle("has-gm-tab", isGm);
+  if (!isGm && currentTab === "players") {
+    setTab("chat");
+  }
+  listenerRow.classList.toggle("hidden", isGm || !distanceEnabledCheckbox.checked);
+}
+
 function setTab(tab: TabId): void {
+  if (tab === "players" && playerRole !== "GM") {
+    tab = "chat";
+  }
   currentTab = tab;
   mainTabs.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", (b as HTMLElement).dataset.tab === tab);
@@ -176,9 +330,11 @@ function setTab(tab: TabId): void {
   panelMacros.classList.toggle("hidden", tab !== "macros");
   panelDialogues.classList.toggle("hidden", tab !== "dialogues");
   panelLog.classList.toggle("hidden", tab !== "log");
+  panelPlayers.classList.toggle("hidden", tab !== "players");
   if (tab === "macros") renderMacros();
   if (tab === "dialogues") renderDialogues();
   if (tab === "log") renderLog();
+  if (tab === "players") renderPlayersPanel();
 }
 
 function renderLog(): void {
@@ -230,6 +386,15 @@ function applyLanguage(): void {
   tabMacros.textContent = tr.tabs.macros;
   tabDialogues.textContent = tr.tabs.dialogues;
   tabLog.textContent = tr.tabs.log;
+  tabPlayers.textContent = tr.tabs.players;
+  lockCharText.textContent = tr.lockCharBtn;
+  lockedBadgeText.textContent = tr.lockedBadge;
+  lockConfirmBtn.textContent = tr.lockConfirmBtn;
+  lockCancelBtn.textContent = tr.lockCancelBtn;
+  playersHeaderText.textContent = tr.playersHeader;
+  playersUnlockAllBtn.textContent = tr.playersUnlockAll;
+  playersHint.textContent = tr.playersHint;
+  playersEmpty.textContent = tr.playersEmpty;
   bubbleColorLabel.textContent = tr.bubbleColorLabel;
   logHeaderText.textContent = tr.tabs.log;
   logEmpty.textContent = tr.logEmpty;
@@ -281,6 +446,8 @@ function applyLanguage(): void {
   renderListenerOptions();
   renderMacros();
   renderDialogues();
+  renderPlayersPanel();
+  renderLockNotice();
   updateSelectionHint();
   void refreshActiveBubbles();
 }
@@ -297,8 +464,7 @@ function getDistanceConfigForStyle(style: BubbleStylePreset) {
 }
 
 function updateSendState(): void {
-  const hasToken =
-    selectedTokenId !== null && tokens.some((tk) => tk.id === selectedTokenId);
+  const hasToken = getAllowedSpeakerToken() !== null;
   const hasText = messageInput.value.trim().length > 0;
   sendBtn.disabled = !sceneReady || !hasToken || !hasText;
 }
@@ -319,6 +485,10 @@ function updateAvatar(): void {
 
 function updateSelectionHint(): void {
   const tr = t();
+  if (getMyActiveLock()) {
+    selectionHint.textContent = tr.lockHintLocked;
+    return;
+  }
   const matched = tokens.find((tk) => currentSelection.includes(tk.id));
   if (matched) {
     selectionHint.textContent = tr.selectionHintPicked(
@@ -331,17 +501,132 @@ function updateSelectionHint(): void {
 
 function formatTokenOptionLabel(token: Image): string {
   const tr = t();
-  const baseName = getTokenDisplayName(token, tr.unnamedToken);
-  if (playerRole === "GM" && !token.visible) {
-    return `${baseName} (${tr.hiddenTag})`;
+  let label = getTokenDisplayName(token, tr.unnamedToken);
+  if (playerRole === "GM") {
+    if (!token.visible) {
+      label += ` (${tr.hiddenTag})`;
+    }
+    const owner = findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens);
+    if (owner) {
+      label += ` [${owner.playerName}]`;
+    }
+  } else {
+    const owner = findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens);
+    if (owner) {
+      label += ` (${tr.lockTakenBy(owner.playerName)})`;
+    }
   }
-  return baseName;
+  return label;
+}
+
+function renderPlayersPanel(): void {
+  const tr = t();
+  playersList.innerHTML = "";
+  if (playerRole !== "GM") return;
+
+  const connectedPlayers = partyPlayers.filter((p) => p.role === "PLAYER");
+  const connectedById = new Map(connectedPlayers.map((p) => [p.id, p]));
+  const allIds = Array.from(
+    new Set([
+      ...connectedPlayers.map((p) => p.id),
+      ...Object.keys(effectiveLocks),
+    ])
+  );
+
+  const hasAnyLock = Object.keys(effectiveLocks).length > 0;
+  playersUnlockAllBtn.classList.toggle("hidden", !hasAnyLock);
+  playersEmpty.classList.toggle("hidden", allIds.length > 0);
+
+  for (const pid of allIds) {
+    const connected = connectedById.get(pid);
+    const lock = effectiveLocks[pid] ?? null;
+
+    const li = document.createElement("li");
+    li.className = "player-item";
+
+    const info = document.createElement("div");
+    info.className = "player-info";
+
+    const nameRow = document.createElement("div");
+    nameRow.className = "player-name-row";
+
+    const dot = document.createElement("span");
+    dot.className = "player-dot";
+    dot.style.backgroundColor = connected?.color ?? "#94a3b8";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "player-name";
+    nameEl.textContent =
+      connected?.name || lock?.playerName || tr.playersUnknownPlayer;
+
+    nameRow.append(dot, nameEl);
+
+    if (!connected) {
+      const off = document.createElement("span");
+      off.className = "player-offline";
+      off.textContent = tr.playersOffline;
+      nameRow.appendChild(off);
+    }
+
+    const charEl = document.createElement("div");
+    charEl.className = `player-char ${lock ? "locked" : ""}`;
+    charEl.textContent = lock ? lock.tokenName : tr.playersNotLocked;
+
+    info.append(nameRow, charEl);
+    li.appendChild(info);
+
+    if (lock) {
+      const unlockBtn = document.createElement("button");
+      unlockBtn.type = "button";
+      unlockBtn.className = "mini-action-btn";
+      unlockBtn.textContent = tr.playersUnlockBtn;
+      unlockBtn.addEventListener("click", () => {
+        void gmUnlockPlayer(pid, roomLockState).then((nextState) => {
+          roomLockState = nextState;
+          recomputeEffectiveLocks(false);
+          renderTokenOptions();
+          renderPlayersPanel();
+        });
+      });
+      li.appendChild(unlockBtn);
+    }
+
+    playersList.appendChild(li);
+  }
 }
 
 function renderTokenOptions(): void {
   const tr = t();
   const previousId = selectedTokenId;
+  const myLock = getMyActiveLock();
+  const isGm = playerRole === "GM";
   characterSelect.innerHTML = "";
+
+  // Locked player view: pinned strictly to their bound character
+  if (myLock) {
+    const resolved = resolveLockedTokenOnScene(myLock, tokens);
+    const opt = document.createElement("option");
+    opt.value = resolved?.id ?? "";
+    opt.textContent = resolved
+      ? getTokenDisplayName(resolved, tr.unnamedToken)
+      : myLock.tokenName;
+    characterSelect.appendChild(opt);
+    characterSelect.disabled = true;
+    selectedTokenId = resolved?.id ?? null;
+    characterSelect.value = selectedTokenId ?? "";
+    includeAllCheckbox.disabled = true;
+    lockCharBtn.classList.add("hidden");
+    lockedBadge.classList.remove("hidden");
+    lockConfirmBar.classList.add("hidden");
+    updateAvatar();
+    updateSendState();
+    updateSelectionHint();
+    renderLockNotice();
+    return;
+  }
+
+  includeAllCheckbox.disabled = false;
+  lockedBadge.classList.add("hidden");
 
   if (tokens.length === 0) {
     const option = document.createElement("option");
@@ -350,33 +635,83 @@ function renderTokenOptions(): void {
     characterSelect.appendChild(option);
     characterSelect.disabled = true;
     selectedTokenId = null;
+    lockCharBtn.classList.toggle("hidden", isGm);
+    lockCharBtn.disabled = true;
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
     updateAvatar();
     updateSendState();
+    updateSelectionHint();
+    renderLockNotice();
     return;
   }
 
   characterSelect.disabled = false;
+  const availableIds: string[] = [];
+
   for (const token of tokens) {
     const option = document.createElement("option");
     option.value = token.id;
     option.textContent = formatTokenOptionLabel(token);
+    const owner = !isGm
+      ? findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens)
+      : null;
+    if (owner) {
+      option.disabled = true;
+    } else {
+      availableIds.push(token.id);
+    }
     characterSelect.appendChild(option);
   }
 
-  if (previousId && tokens.some((tk) => tk.id === previousId)) {
+  if (previousId && availableIds.includes(previousId)) {
     selectedTokenId = previousId;
   } else {
-    selectedTokenId = tokens[0].id;
+    selectedTokenId = availableIds[0] ?? null;
   }
-  characterSelect.value = selectedTokenId;
+  characterSelect.value = selectedTokenId ?? "";
+
+  lockCharBtn.classList.toggle("hidden", isGm);
+  lockCharBtn.disabled = !sceneReady || !selectedTokenId;
+  if (!pendingLockConfirm || !selectedTokenId) {
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
+  } else {
+    const chosen = tokens.find((tk) => tk.id === selectedTokenId);
+    if (chosen) {
+      lockConfirmText.textContent = tr.lockConfirmText(
+        getTokenDisplayName(chosen, tr.unnamedToken)
+      );
+      lockConfirmBar.classList.remove("hidden");
+    }
+  }
+
   updateAvatar();
   updateSendState();
+  updateSelectionHint();
+  renderLockNotice();
 }
 
 function renderListenerOptions(): void {
   const tr = t();
+  const myLock = getMyActiveLock();
   listenerSelect.innerHTML = "";
 
+  if (myLock) {
+    const resolved = getResolvedLockedToken();
+    const opt = document.createElement("option");
+    opt.value = resolved?.id ?? "";
+    opt.textContent = resolved
+      ? getTokenDisplayName(resolved, tr.unnamedToken)
+      : myLock.tokenName;
+    listenerSelect.appendChild(opt);
+    listenerTokenId = resolved?.id ?? null;
+    listenerSelect.value = listenerTokenId ?? "";
+    listenerSelect.disabled = true;
+    return;
+  }
+
+  listenerSelect.disabled = false;
   const autoOpt = document.createElement("option");
   autoOpt.value = "";
   autoOpt.textContent = tr.listenerAuto;
@@ -426,10 +761,7 @@ function renderMacros(): void {
   const isCustom = currentArchetype === "custom";
   customMacroForm.classList.toggle("hidden", !isCustom);
 
-  const hasToken =
-    sceneReady &&
-    selectedTokenId !== null &&
-    tokens.some((tk) => tk.id === selectedTokenId);
+  const hasToken = getAllowedSpeakerToken() !== null;
 
   const phrases: MacroPhrase[] = isCustom
     ? customMacros.map((cm) => ({
@@ -475,7 +807,7 @@ function renderMacros(): void {
 
     btn.append(head, txtDiv);
     btn.addEventListener("click", () => {
-      const token = tokens.find((tk) => tk.id === selectedTokenId);
+      const token = getAllowedSpeakerToken();
       if (!token || !sceneReady) return;
       const range = DEFAULT_PRESET_RANGES[phrase.style];
       void broadcastSpeechBubble({
@@ -530,12 +862,24 @@ function stopDialoguePlayback(): void {
 
 async function speakDialogueLine(line: DialogueLine): Promise<void> {
   if (!sceneReady || !line.text.trim()) return;
-  let token = tokens.find((tk) => tk.id === line.tokenId);
-  if (!token) {
-    if (line.speakerSlot !== undefined && tokens.length > 0) {
-      token = tokens[line.speakerSlot % tokens.length];
-    } else {
-      token = tokens.find((tk) => tk.id === selectedTokenId) ?? tokens[0];
+  let token: Image | null = null;
+  if (getMyActiveLock()) {
+    token = getResolvedLockedToken();
+  } else {
+    token = tokens.find((tk) => tk.id === line.tokenId) ?? null;
+    if (!token) {
+      if (line.speakerSlot !== undefined && tokens.length > 0) {
+        token = tokens[line.speakerSlot % tokens.length];
+      } else {
+        token = getAllowedSpeakerToken();
+      }
+    }
+    if (
+      token &&
+      playerRole !== "GM" &&
+      findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens)
+    ) {
+      token = getAllowedSpeakerToken();
     }
   }
   if (!token) return;
@@ -721,10 +1065,14 @@ async function refreshTokens(): Promise<void> {
 
   const includeAll = includeAllCheckbox.checked;
   const allImages = await OBR.scene.items.getItems<Image>(isImage);
+  const myLock = getMyActiveLock();
 
   const filtered = allImages.filter((item) => {
     if (playerRole !== "GM" && !item.visible) {
       return false;
+    }
+    if (myLock && item.id === myLock.tokenId) {
+      return true;
     }
     if (includeAll) {
       return (
@@ -748,6 +1096,7 @@ async function refreshTokens(): Promise<void> {
   renderListenerOptions();
   if (currentTab === "macros") renderMacros();
   if (currentTab === "dialogues") renderDialogueLines();
+  if (currentTab === "players") renderPlayersPanel();
 }
 
 async function refreshActiveBubbles(): Promise<void> {
@@ -794,10 +1143,20 @@ async function refreshActiveBubbles(): Promise<void> {
 
 function syncFromSelection(selection?: string[]): void {
   currentSelection = selection ?? [];
+  if (getMyActiveLock()) {
+    updateSelectionHint();
+    return;
+  }
   const matched = tokens.find((tk) => currentSelection.includes(tk.id));
-  if (matched) {
+  if (
+    matched &&
+    (playerRole === "GM" ||
+      !findOtherOwnerOfToken(matched, myPlayerId, effectiveLocks, tokens))
+  ) {
     selectedTokenId = matched.id;
     characterSelect.value = matched.id;
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
     updateAvatar();
     updateSendState();
     if (currentTab === "macros") renderMacros();
@@ -806,7 +1165,7 @@ function syncFromSelection(selection?: string[]): void {
 }
 
 async function handleSend(): Promise<void> {
-  const token = tokens.find((tk) => tk.id === selectedTokenId);
+  const token = getAllowedSpeakerToken();
   const text = messageInput.value.trim();
   if (!sceneReady || !token || !text) return;
 
@@ -848,6 +1207,20 @@ async function registerContextMenu(): Promise<void> {
       const token = context.items[0];
       if (!token) return;
       if (playerRole !== "GM" && !token.visible) return;
+      if (playerRole !== "GM") {
+        if (getMyActiveLock()) {
+          void OBR.action.open();
+          return;
+        }
+        const imgToken = tokens.find((tk) => tk.id === token.id);
+        if (
+          imgToken &&
+          findOtherOwnerOfToken(imgToken, myPlayerId, effectiveLocks, tokens)
+        ) {
+          void OBR.action.open();
+          return;
+        }
+      }
       selectedTokenId = token.id;
       if (tokens.some((tk) => tk.id === token.id)) {
         characterSelect.value = token.id;
@@ -879,10 +1252,83 @@ function setupDomEvents(): void {
   });
 
   characterSelect.addEventListener("change", () => {
+    if (getMyActiveLock()) {
+      renderTokenOptions();
+      return;
+    }
     selectedTokenId = characterSelect.value || null;
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
     updateAvatar();
     updateSendState();
     if (currentTab === "macros") renderMacros();
+  });
+
+  lockCharBtn.addEventListener("click", () => {
+    if (playerRole === "GM" || getMyActiveLock() || !sceneReady) return;
+    const token = getAllowedSpeakerToken();
+    if (!token) return;
+    const owner = findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens);
+    if (owner) {
+      showTransientLockNotice(t().lockTakenError(owner.playerName), true);
+      return;
+    }
+    pendingLockConfirm = true;
+    lockConfirmText.textContent = t().lockConfirmText(
+      getTokenDisplayName(token, t().unnamedToken)
+    );
+    lockConfirmBar.classList.remove("hidden");
+  });
+
+  lockCancelBtn.addEventListener("click", () => {
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
+  });
+
+  lockConfirmBtn.addEventListener("click", () => {
+    if (playerRole === "GM" || getMyActiveLock() || !sceneReady) return;
+    const token = getAllowedSpeakerToken();
+    if (!token || !myPlayerId) return;
+    const owner = findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens);
+    if (owner) {
+      pendingLockConfirm = false;
+      lockConfirmBar.classList.add("hidden");
+      showTransientLockNotice(t().lockTakenError(owner.playerName), true);
+      return;
+    }
+    const entry: CharacterLockEntry = {
+      playerId: myPlayerId,
+      playerName: myPlayerName || t().playersUnknownPlayer,
+      tokenId: token.id,
+      tokenName: getTokenDisplayName(token, t().unnamedToken),
+      lockedAt: Date.now(),
+    };
+    pendingLockConfirm = false;
+    lockConfirmBar.classList.add("hidden");
+    localMyLock = entry;
+    void claimCharacterLock(entry, roomLockState).then((nextState) => {
+      roomLockState = nextState;
+      recomputeEffectiveLocks(false);
+      renderTokenOptions();
+      renderListenerOptions();
+      if (currentTab === "macros") renderMacros();
+    });
+  });
+
+  playersUnlockAllBtn.addEventListener("click", () => {
+    if (playerRole !== "GM") return;
+    const allIds = Array.from(
+      new Set([
+        ...partyPlayers.filter((p) => p.role === "PLAYER").map((p) => p.id),
+        ...Object.keys(effectiveLocks),
+      ])
+    );
+    void gmUnlockAll(allIds, roomLockState).then((nextState) => {
+      roomLockState = nextState;
+      recomputeEffectiveLocks(false);
+      renderTokenOptions();
+      renderPlayersPanel();
+    });
   });
 
   listenerSelect.addEventListener("change", () => {
@@ -898,7 +1344,7 @@ function setupDomEvents(): void {
 
   messageInput.addEventListener("input", () => {
     updateSendState();
-    const token = tokens.find((tk) => tk.id === selectedTokenId);
+    const token = getAllowedSpeakerToken();
     if (!sceneReady || !token) return;
     const now = Date.now();
     const hasText = messageInput.value.trim().length > 0;
@@ -1062,10 +1508,120 @@ async function init(): Promise<void> {
 
     await registerContextMenu();
 
-    playerRole = await OBR.player.getRole();
-    if (playerRole === "GM") {
-      listenerRow.classList.add("hidden");
+    obrInitialized = true;
+    const [role, pId, pName, players, roomMeta, playerMeta] = await Promise.all([
+      OBR.player.getRole(),
+      OBR.player.getId(),
+      OBR.player.getName(),
+      OBR.party.getPlayers().catch(() => [] as Player[]),
+      OBR.room.getMetadata().catch(() => ({})),
+      OBR.player.getMetadata().catch(() => ({})),
+    ]);
+    playerRole = role;
+    myPlayerId = pId;
+    myPlayerName = pName;
+    partyPlayers = players;
+    roomLockState = readRoomLockState(roomMeta);
+    const savedLocal = loadLocalLock(OBR.room.id);
+    const metaLock = readPlayerLockMeta(playerMeta);
+    localMyLock =
+      metaLock && (!savedLocal || metaLock.lockedAt >= savedLocal.lockedAt)
+        ? metaLock
+        : savedLocal;
+
+    if (
+      localMyLock &&
+      (roomLockState.unlockedAt[myPlayerId] ?? 0) >= localMyLock.lockedAt
+    ) {
+      localMyLock = null;
+      await clearMyLocalAndPlayerLock();
+      if (playerRole !== "GM") {
+        showTransientLockNotice(t().lockUnlockedNotice, false);
+      }
+    } else if (
+      playerRole !== "GM" &&
+      roomLockState.locks[myPlayerId] &&
+      !localMyLock
+    ) {
+      localMyLock = roomLockState.locks[myPlayerId];
+      saveLocalLock(OBR.room.id, localMyLock);
     }
+
+    recomputeEffectiveLocks(false);
+    updateRoleUi();
+
+    OBR.broadcast.onMessage(CHANNEL_LOCK_SYNC, (event) => {
+      const msg = event.data as LockSyncMessage | undefined;
+      if (!msg || typeof msg !== "object" || !("type" in msg)) return;
+
+      if (msg.type === "LOCK" && msg.entry) {
+        if (playerRole === "GM") {
+          void gmPersistIncomingLock(msg.entry, roomLockState, tokens).then(
+            ({ nextState }) => {
+              roomLockState = nextState;
+              recomputeEffectiveLocks(false);
+              renderTokenOptions();
+              renderPlayersPanel();
+            }
+          );
+        } else {
+          roomLockState = {
+            locks: { ...roomLockState.locks, [msg.entry.playerId]: msg.entry },
+            unlockedAt: { ...roomLockState.unlockedAt },
+          };
+          recomputeEffectiveLocks(false);
+          renderTokenOptions();
+        }
+        return;
+      }
+
+      if (msg.type === "UNLOCK" || msg.type === "UNLOCK_ALL") {
+        const sender = partyPlayers.find(
+          (p) => p.connectionId === event.connectionId
+        );
+        if (sender && sender.role !== "GM") return;
+
+        if (msg.type === "UNLOCK") {
+          const nextLocks = { ...roomLockState.locks };
+          delete nextLocks[msg.playerId];
+          roomLockState = {
+            locks: nextLocks,
+            unlockedAt: {
+              ...roomLockState.unlockedAt,
+              [msg.playerId]: msg.unlockedAt,
+            },
+          };
+        } else {
+          const nextUnlockedAt = { ...roomLockState.unlockedAt };
+          for (const pid of Object.keys(effectiveLocks)) {
+            nextUnlockedAt[pid] = msg.unlockedAt;
+          }
+          if (myPlayerId) nextUnlockedAt[myPlayerId] = msg.unlockedAt;
+          roomLockState = { locks: {}, unlockedAt: nextUnlockedAt };
+        }
+        recomputeEffectiveLocks(true);
+        renderTokenOptions();
+        renderListenerOptions();
+        renderPlayersPanel();
+        if (currentTab === "macros") renderMacros();
+      }
+    });
+
+    OBR.room.onMetadataChange((meta) => {
+      roomLockState = readRoomLockState(meta);
+      recomputeEffectiveLocks(true);
+      renderTokenOptions();
+      renderListenerOptions();
+      renderPlayersPanel();
+      if (currentTab === "macros") renderMacros();
+    });
+
+    OBR.party.onChange((updatedPlayers) => {
+      partyPlayers = updatedPlayers;
+      recomputeEffectiveLocks(false);
+      renderTokenOptions();
+      renderPlayersPanel();
+    });
 
     OBR.broadcast.onMessage(CHANNEL_SAY, (event) => {
       const payload = event.data as SpeechBroadcastPayload;
@@ -1134,13 +1690,13 @@ async function init(): Promise<void> {
     });
 
     OBR.player.onChange((player) => {
+      myPlayerName = player.name;
       if (player.role !== playerRole) {
         playerRole = player.role;
-        listenerRow.classList.toggle(
-          "hidden",
-          playerRole === "GM" || !distanceEnabledCheckbox.checked
-        );
+        updateRoleUi();
+        recomputeEffectiveLocks(false);
         void refreshTokens();
+        renderPlayersPanel();
         if (playerRole !== "GM") {
           void removeBubblesForHiddenTokens().then((removed) => {
             if (removed) return refreshActiveBubbles();

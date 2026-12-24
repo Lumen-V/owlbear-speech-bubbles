@@ -40,7 +40,26 @@ export interface Translations {
     macros: string;
     dialogues: string;
     log: string;
+    players: string;
   };
+  lockCharBtn: string;
+  lockedBadge: string;
+  lockConfirmText: (name: string) => string;
+  lockConfirmBtn: string;
+  lockCancelBtn: string;
+  lockHintLocked: string;
+  lockMissingOnScene: (name: string) => string;
+  lockTakenBy: (name: string) => string;
+  lockTakenError: (name: string) => string;
+  lockUnlockedNotice: string;
+  playersHeader: string;
+  playersHint: string;
+  playersEmpty: string;
+  playersUnlockAll: string;
+  playersUnlockBtn: string;
+  playersNotLocked: string;
+  playersOffline: string;
+  playersUnknownPlayer: string;
   logEmpty: string;
   logClear: string;
   bubbleColorLabel: string;
@@ -101,7 +120,31 @@ const RU: Translations = {
     macros: "Макросы",
     dialogues: "Диалоги",
     log: "Лог",
+    players: "Игроки",
   },
+  lockCharBtn: "Закрепить",
+  lockedBadge: "Закреплён",
+  lockConfirmText: (name) =>
+    `Закрепить «${name}» за собой? Сменить персонажа можно только после разблокировки мастером.`,
+  lockConfirmBtn: "Закрепить",
+  lockCancelBtn: "Отмена",
+  lockHintLocked: "Смену персонажа разрешает мастер",
+  lockMissingOnScene: (name) =>
+    `Закреплённый персонаж «${name}» не найден на этой сцене.`,
+  lockTakenBy: (name) => `занят: ${name}`,
+  lockTakenError: (name) =>
+    `Этот персонаж уже закреплён за игроком ${name}.`,
+  lockUnlockedNotice:
+    "Мастер разблокировал доступ — вы можете выбрать и закрепить нового персонажа.",
+  playersHeader: "Закреплённые персонажи",
+  playersHint:
+    "Игроки могут закрепить своего персонажа за собой. Разблокируйте доступ, чтобы дать игроку выбрать нового.",
+  playersEmpty: "В комнате пока нет игроков и закреплённых персонажей.",
+  playersUnlockAll: "Разблокировать всех",
+  playersUnlockBtn: "Разблокировать",
+  playersNotLocked: "Персонаж не закреплён",
+  playersOffline: "не в сети",
+  playersUnknownPlayer: "Игрок",
   logEmpty: "История реплик пока пуста.",
   logClear: "Очистить лог",
   bubbleColorLabel: "Цвет:",
@@ -162,7 +205,31 @@ const EN: Translations = {
     macros: "Macros",
     dialogues: "Dialogues",
     log: "Log",
+    players: "Players",
   },
+  lockCharBtn: "Lock",
+  lockedBadge: "Locked",
+  lockConfirmText: (name) =>
+    `Lock "${name}" as your character? Only the GM can unlock it so you can pick a new one.`,
+  lockConfirmBtn: "Confirm",
+  lockCancelBtn: "Cancel",
+  lockHintLocked: "Only the GM can unlock character selection",
+  lockMissingOnScene: (name) =>
+    `Your locked character "${name}" is not on this scene.`,
+  lockTakenBy: (name) => `taken: ${name}`,
+  lockTakenError: (name) =>
+    `This character is already locked by ${name}.`,
+  lockUnlockedNotice:
+    "The GM unlocked your access — you can select and lock a new character.",
+  playersHeader: "Locked characters",
+  playersHint:
+    "Players can lock their character for the session. Unlock access to let them pick a new one.",
+  playersEmpty: "No players or locked characters in this room yet.",
+  playersUnlockAll: "Unlock all",
+  playersUnlockBtn: "Unlock",
+  playersNotLocked: "No character locked",
+  playersOffline: "offline",
+  playersUnknownPlayer: "Player",
   logEmpty: "Dialogue log is empty.",
   logClear: "Clear log",
   bubbleColorLabel: "Color:",
