@@ -374,12 +374,66 @@ function renderLog(): void {
   }
 }
 
+const MAX_LOG_ENTRIES = 100;
+const VALID_PRESETS = new Set<BubbleStylePreset>([
+  "speech",
+  "whisper",
+  "shout",
+  "thought",
+]);
+
+function getLogStorageKey(roomId: string): string {
+  return `${EXTENSION_ID}:log:${roomId}`;
+}
+
+function isValidLogEntry(value: unknown): value is LogEntry {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.time === "string" &&
+    typeof v.tokenName === "string" &&
+    typeof v.text === "string" &&
+    typeof v.preset === "string" &&
+    VALID_PRESETS.has(v.preset as BubbleStylePreset)
+  );
+}
+
+function loadLogEntries(roomId: string): LogEntry[] {
+  try {
+    const raw = localStorage.getItem(getLogStorageKey(roomId));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidLogEntry).slice(0, MAX_LOG_ENTRIES);
+  } catch {
+    return [];
+  }
+}
+
+function saveLogEntries(roomId: string, entries: LogEntry[]): void {
+  try {
+    if (entries.length === 0) {
+      localStorage.removeItem(getLogStorageKey(roomId));
+    } else {
+      localStorage.setItem(
+        getLogStorageKey(roomId),
+        JSON.stringify(entries.slice(0, MAX_LOG_ENTRIES))
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function addLogEntry(tokenName: string, text: string, preset: BubbleStylePreset): void {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   logEntries.unshift({ time: `${hh}:${mm}`, tokenName, text, preset });
-  if (logEntries.length > 30) logEntries.length = 30;
+  if (logEntries.length > MAX_LOG_ENTRIES) logEntries.length = MAX_LOG_ENTRIES;
+  if (obrInitialized) {
+    saveLogEntries(OBR.room.id, logEntries);
+  }
   if (currentTab === "log") renderLog();
 }
 
@@ -1448,6 +1502,9 @@ function setupDomEvents(): void {
 
   logClearBtn.addEventListener("click", () => {
     logEntries = [];
+    if (obrInitialized) {
+      saveLogEntries(OBR.room.id, logEntries);
+    }
     renderLog();
   });
 
@@ -1598,6 +1655,9 @@ async function init(): Promise<void> {
       localMyLock = roomLockState.locks[myPlayerId];
       saveLocalLock(OBR.room.id, localMyLock);
     }
+
+    logEntries = loadLogEntries(OBR.room.id);
+    renderLog();
 
     recomputeEffectiveLocks(false);
     updateRoleUi();
