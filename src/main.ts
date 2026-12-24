@@ -310,16 +310,18 @@ function recomputeEffectiveLocks(notifyOnUnlock = true): void {
 
 function updateRoleUi(): void {
   const isGm = playerRole === "GM";
+  tabDialogues.classList.toggle("hidden", !isGm);
   tabPlayers.classList.toggle("hidden", !isGm);
   mainTabs.classList.toggle("has-gm-tab", isGm);
-  if (!isGm && currentTab === "players") {
+  if (!isGm && (currentTab === "players" || currentTab === "dialogues")) {
+    stopDialoguePlayback();
     setTab("chat");
   }
   listenerRow.classList.toggle("hidden", isGm || !distanceEnabledCheckbox.checked);
 }
 
 function setTab(tab: TabId): void {
-  if (tab === "players" && playerRole !== "GM") {
+  if ((tab === "players" || tab === "dialogues") && playerRole !== "GM") {
     tab = "chat";
   }
   currentTab = tab;
@@ -861,7 +863,7 @@ function stopDialoguePlayback(): void {
 }
 
 async function speakDialogueLine(line: DialogueLine): Promise<void> {
-  if (!sceneReady || !line.text.trim()) return;
+  if (playerRole !== "GM" || !sceneReady || !line.text.trim()) return;
   let token: Image | null = null;
   if (getMyActiveLock()) {
     token = getResolvedLockedToken();
@@ -901,6 +903,7 @@ async function speakDialogueLine(line: DialogueLine): Promise<void> {
 }
 
 function playDialogueFrom(startIdx: number, autoContinue: boolean): void {
+  if (playerRole !== "GM") return;
   const script = getActiveDialogue();
   if (!script || script.lines.length === 0 || !sceneReady) return;
 
