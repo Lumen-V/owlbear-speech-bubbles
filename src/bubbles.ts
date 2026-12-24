@@ -6,6 +6,11 @@ import OBR, {
   Label,
   Vector2,
 } from "@owlbear-rodeo/sdk";
+import {
+  isTokenIdUnderFog,
+  isTokenUnderFog,
+  loadFogVisibilityState,
+} from "./fogVisibility";
 
 export const EXTENSION_ID = "com.owlbear.speech-bubbles";
 export const BUBBLE_META_KEY = `${EXTENSION_ID}/bubble`;
@@ -199,7 +204,7 @@ export async function renderTypingIndicator(
     OBR.player.getRole(),
   ]);
   const speaker = speakers[0];
-  if (!speaker || (role !== "GM" && !speaker.visible)) {
+  if (!speaker || (role !== "GM" && (!speaker.visible || (await isTokenIdUnderFog(speaker.id))))) {
     try {
       await OBR.scene.local.deleteItems([typingId]);
     } catch {
@@ -241,7 +246,13 @@ export async function renderTypingIndicator(
       .build();
     if (role !== "GM") {
       const [freshSpeaker] = await OBR.scene.items.getItems([payload.tokenId]);
-      if (!freshSpeaker || !freshSpeaker.visible) return;
+      if (
+        !freshSpeaker ||
+        !freshSpeaker.visible ||
+        (await isTokenIdUnderFog(payload.tokenId))
+      ) {
+        return;
+      }
     }
 
     await OBR.scene.local.addItems([label]);
@@ -267,14 +278,15 @@ export async function broadcastTyping(
   const speaker = speakers[0];
   if (!speaker) return;
 
-  if (!speaker.visible) {
+  const concealed = !speaker.visible || (await isTokenIdUnderFog(speaker.id));
+  if (concealed) {
     if (role !== "GM") return;
     if (!(await hasOtherGmInParty())) return;
   }
 
   const payload: TypingBroadcastPayload = {
     tokenId,
-    tokenName: speaker.visible ? tokenName : "",
+    tokenName: concealed ? "" : tokenName,
     senderPlayerId,
     active,
   };
@@ -432,16 +444,42 @@ export async function removeBubblesForHiddenTokens(
   const role = await OBR.player.getRole();
   if (role === "GM") return false;
 
-  const items = sceneItems ?? (await OBR.scene.items.getItems());
-  const visibleIds = new Set(
-    items.filter((item) => item.visible).map((item) => item.id)
-  );
-
   const localItems = await OBR.scene.local.getItems(
     (item) =>
       getBubbleMetadata(item) !== null ||
       getTokenIdFromTypingItemId(item.id) !== null
   );
+
+  // Fast exit when there are no active local bubbles or typing indicators
+  if (localItems.length === 0 && activeAnimations.size === 0) {
+    return false;
+  }
+
+  const items = sceneItems ?? (await OBR.scene.items.getItems());
+  const itemById = new Map(items.map((item) => [item.id, item]));
+
+  const candidateTokenIds = new Set<string>();
+  for (const item of localItems) {
+    const meta = getBubbleMetadata(item);
+    if (meta) candidateTokenIds.add(meta.tokenId);
+    const typingTokenId = getTokenIdFromTypingItemId(item.id);
+    if (typingTokenId) candidateTokenIds.add(typingTokenId);
+  }
+  for (const anim of activeAnimations.values()) {
+    candidateTokenIds.add(anim.tokenId);
+  }
+
+  const fogState = await loadFogVisibilityState(
+    items,
+    Array.from(candidateTokenIds)
+  );
+  const visibleIds = new Set<string>();
+  for (const tokenId of candidateTokenIds) {
+    const token = itemById.get(tokenId);
+    if (token && token.visible && !isTokenUnderFog(token, fogState)) {
+      visibleIds.add(tokenId);
+    }
+  }
 
   const bubbleIdsToRemove: string[] = [];
   const typingTokenIdsToRemove: string[] = [];
@@ -599,8 +637,13 @@ export async function renderReceivedSpeechBubble(
   // Clear typing indicator if active
   await clearTypingIndicator(payload.tokenId);
 
-  // Never render or log bubbles for missing tokens, or hidden tokens for non-GM players
-  if (!speaker || (role !== "GM" && !speaker.visible)) return null;
+  // Never render or log bubbles for missing, hidden, or fog-covered tokens for non-GM players
+  if (
+    !speaker ||
+    (role !== "GM" && (!speaker.visible || (await isTokenIdUnderFog(speaker.id))))
+  ) {
+    return null;
+  }
 
   const bounds = await OBR.scene.items.getItemBounds([speaker.id]);
   const heardText = await resolveListenerText(
@@ -683,7 +726,13 @@ export async function renderReceivedSpeechBubble(
 
   if (role !== "GM") {
     const [freshSpeaker] = await OBR.scene.items.getItems([payload.tokenId]);
-    if (!freshSpeaker || !freshSpeaker.visible) return null;
+    if (
+      !freshSpeaker ||
+      !freshSpeaker.visible ||
+      (await isTokenIdUnderFog(payload.tokenId))
+    ) {
+      return null;
+    }
   }
 
   await OBR.scene.local.addItems([label]);
@@ -779,11 +828,13 @@ export async function broadcastSpeechBubble(params: {
   const token = latestItems[0];
   if (!token) return;
 
-  // Non-GM players cannot broadcast bubbles from hidden tokens
-  if (role !== "GM" && !token.visible) return;
+  const concealed = !token.visible || (await isTokenIdUnderFog(token.id));
+
+  // Non-GM players cannot broadcast bubbles from hidden or fog-covered tokens
+  if (role !== "GM" && concealed) return;
 
   const destination =
-    token.visible || (await hasOtherGmInParty()) ? "ALL" : "LOCAL";
+    !concealed || (await hasOtherGmInParty()) ? "ALL" : "LOCAL";
 
   const payload: SpeechBroadcastPayload = {
     bubbleId: crypto.randomUUID(),

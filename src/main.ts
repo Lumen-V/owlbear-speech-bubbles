@@ -43,6 +43,11 @@ import {
   TypingBroadcastPayload,
 } from "./bubbles";
 import {
+  isTokenIdUnderFog,
+  isTokenUnderFog,
+  loadFogVisibilityState,
+} from "./fogVisibility";
+import {
   DialogueLine,
   DialogueScript,
   loadDialogues,
@@ -160,6 +165,8 @@ let currentLang: Lang = getInitialLang();
 let currentTab: TabId = "chat";
 let currentArchetype: ArchetypeId = "goblins";
 let tokens: Image[] = [];
+let foggedTokenIds = new Set<string>();
+let refreshTokensSeq = 0;
 let selectedTokenId: string | null = null;
 let listenerTokenId: string | null = loadSavedListenerToken();
 let selectedStyle: BubbleStylePreset = "speech";
@@ -507,6 +514,9 @@ function formatTokenOptionLabel(token: Image): string {
   if (playerRole === "GM") {
     if (!token.visible) {
       label += ` (${tr.hiddenTag})`;
+    }
+    if (foggedTokenIds.has(token.id)) {
+      label += ` (${tr.inFogTag})`;
     }
     const owner = findOtherOwnerOfToken(token, myPlayerId, effectiveLocks, tokens);
     if (owner) {
@@ -1057,8 +1067,10 @@ function renderDialogues(): void {
 }
 
 async function refreshTokens(): Promise<void> {
+  const seq = ++refreshTokensSeq;
   if (!sceneReady) {
     tokens = [];
+    foggedTokenIds = new Set();
     renderTokenOptions();
     renderListenerOptions();
     renderMacros();
@@ -1067,10 +1079,13 @@ async function refreshTokens(): Promise<void> {
   }
 
   const includeAll = includeAllCheckbox.checked;
-  const allImages = await OBR.scene.items.getItems<Image>(isImage);
+  const allItems = await OBR.scene.items.getItems();
+  if (seq !== refreshTokensSeq) return;
+
+  const allImages = allItems.filter(isImage);
   const myLock = getMyActiveLock();
 
-  const filtered = allImages.filter((item) => {
+  const candidates = allImages.filter((item) => {
     if (playerRole !== "GM" && !item.visible) {
       return false;
     }
@@ -1086,6 +1101,25 @@ async function refreshTokens(): Promise<void> {
     }
     return item.layer === "CHARACTER" || item.layer === "MOUNT";
   });
+
+  const fogState = await loadFogVisibilityState(
+    allItems,
+    candidates.map((item) => item.id)
+  );
+  if (seq !== refreshTokensSeq) return;
+
+  const nextFogged = new Set<string>();
+  for (const item of candidates) {
+    if (isTokenUnderFog(item, fogState)) {
+      nextFogged.add(item.id);
+    }
+  }
+  foggedTokenIds = nextFogged;
+
+  const filtered =
+    playerRole === "GM"
+      ? candidates
+      : candidates.filter((item) => !nextFogged.has(item.id));
 
   const locale = currentLang === "ru" ? "ru" : "en";
   filtered.sort((a, b) =>
@@ -1123,11 +1157,15 @@ async function refreshActiveBubbles(): Promise<void> {
     const span = document.createElement("span");
     span.className = "active-item-text";
     const speakerToken = tokens.find((tk) => tk.id === meta.tokenId);
-    const hiddenSuffix =
-      playerRole === "GM" && speakerToken && !speakerToken.visible
-        ? ` (${t().hiddenTag})`
-        : "";
-    span.textContent = `${meta.tokenName}${hiddenSuffix}: ${meta.previewText}`;
+    const flags: string[] = [];
+    if (playerRole === "GM" && speakerToken && !speakerToken.visible) {
+      flags.push(t().hiddenTag);
+    }
+    if (playerRole === "GM" && foggedTokenIds.has(meta.tokenId)) {
+      flags.push(t().inFogTag);
+    }
+    const statusSuffix = flags.length > 0 ? ` (${flags.join(", ")})` : "";
+    span.textContent = `${meta.tokenName}${statusSuffix}: ${meta.previewText}`;
     span.title = span.textContent;
 
     const closeBtn = document.createElement("button");
@@ -1209,8 +1247,8 @@ async function registerContextMenu(): Promise<void> {
     onClick(context) {
       const token = context.items[0];
       if (!token) return;
-      if (playerRole !== "GM" && !token.visible) return;
       if (playerRole !== "GM") {
+        if (!token.visible || foggedTokenIds.has(token.id)) return;
         if (getMyActiveLock()) {
           void OBR.action.open();
           return;
@@ -1223,6 +1261,17 @@ async function registerContextMenu(): Promise<void> {
           void OBR.action.open();
           return;
         }
+        void isTokenIdUnderFog(token.id).then((inFog) => {
+          if (inFog) return;
+          selectedTokenId = token.id;
+          if (tokens.some((tk) => tk.id === token.id)) {
+            characterSelect.value = token.id;
+            updateAvatar();
+            updateSendState();
+          }
+          void OBR.action.open();
+        });
+        return;
       }
       selectedTokenId = token.id;
       if (tokens.some((tk) => tk.id === token.id)) {
@@ -1681,6 +1730,17 @@ async function init(): Promise<void> {
       void refreshTokens();
       if (playerRole !== "GM") {
         void removeBubblesForHiddenTokens(items).then((removed) => {
+          if (removed) return refreshActiveBubbles();
+        });
+      } else {
+        void refreshActiveBubbles();
+      }
+    });
+
+    OBR.scene.fog.onChange(() => {
+      void refreshTokens();
+      if (playerRole !== "GM") {
+        void removeBubblesForHiddenTokens().then((removed) => {
           if (removed) return refreshActiveBubbles();
         });
       } else {
