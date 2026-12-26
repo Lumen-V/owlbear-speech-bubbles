@@ -52,6 +52,7 @@ export interface Translations {
   lockMissingOnScene: (name: string) => string;
   lockTakenBy: (name: string) => string;
   lockTakenError: (name: string) => string;
+  lockPersistError: string;
   lockUnlockedNotice: string;
   playersHeader: string;
   playersHint: string;
@@ -136,6 +137,8 @@ const RU: Translations = {
   lockTakenBy: (name) => `занят: ${name}`,
   lockTakenError: (name) =>
     `Этот персонаж уже закреплён за игроком ${name}.`,
+  lockPersistError:
+    "Не удалось сохранить закрепление персонажа. Попробуйте ещё раз.",
   lockUnlockedNotice:
     "Мастер разблокировал доступ — вы можете выбрать и закрепить нового персонажа.",
   playersHeader: "Закреплённые персонажи",
@@ -160,9 +163,9 @@ const RU: Translations = {
   dialogueNamePlaceholder: "Название сцены (напр. Засада)",
   dialogueAddLine: "+ Реплика",
   dialogueLinePlaceholder: "Текст реплики…",
-  dialoguePlayAll: "▶ Запустить",
-  dialogueNextLine: "⏭ След.",
-  dialogueStop: "■ Стоп",
+  dialoguePlayAll: "Запустить",
+  dialogueNextLine: "След.",
+  dialogueStop: "Стоп",
   dialogueNoScripts: "Нет сценариев — создайте новый!",
   dialogueProgress: (c, tot) => `Реплика ${c} / ${tot}`,
   dialogueNeedToken: "Привяжите токен",
@@ -222,6 +225,8 @@ const EN: Translations = {
   lockTakenBy: (name) => `taken: ${name}`,
   lockTakenError: (name) =>
     `This character is already locked by ${name}.`,
+  lockPersistError:
+    "Could not save character lock. Please try again.",
   lockUnlockedNotice:
     "The GM unlocked your access — you can select and lock a new character.",
   playersHeader: "Locked characters",
@@ -246,9 +251,9 @@ const EN: Translations = {
   dialogueNamePlaceholder: "Scene name (e.g. Ambush)",
   dialogueAddLine: "+ Line",
   dialogueLinePlaceholder: "Line text…",
-  dialoguePlayAll: "▶ Play",
-  dialogueNextLine: "⏭ Next",
-  dialogueStop: "■ Stop",
+  dialoguePlayAll: "Play",
+  dialogueNextLine: "Next",
+  dialogueStop: "Stop",
   dialogueNoScripts: "No scripts yet — create one!",
   dialogueProgress: (c, tot) => `Line ${c} / ${tot}`,
   dialogueNeedToken: "Link a token",

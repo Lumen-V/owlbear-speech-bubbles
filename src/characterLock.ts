@@ -1,4 +1,4 @@
-import OBR, { Image, Metadata, Player } from "@owlbear-rodeo/sdk";
+import OBR, { Image, isImage, Metadata, Player } from "@owlbear-rodeo/sdk";
 import { EXTENSION_ID, getTokenDisplayName } from "./bubbles";
 
 export const LOCK_ROOM_META_KEY = `${EXTENSION_ID}/char-locks`;
@@ -11,34 +11,65 @@ export interface CharacterLockEntry {
   tokenId: string;
   tokenName: string;
   lockedAt: number;
+  epoch?: number;
 }
 
 export interface RoomLockState {
   locks: Record<string, CharacterLockEntry>;
   unlockedAt: Record<string, number>;
+  unlockEpoch: Record<string, number>;
 }
 
 export type LockSyncMessage =
   | { type: "LOCK"; entry: CharacterLockEntry }
-  | { type: "UNLOCK"; playerId: string; unlockedAt: number }
-  | { type: "UNLOCK_ALL"; unlockedAt: number };
+  | {
+      type: "UNLOCK";
+      playerId: string;
+      unlockedAt: number;
+      unlockEpoch?: number;
+    }
+  | {
+      type: "UNLOCK_ALL";
+      unlockedAt: number;
+      unlockEpoch?: Record<string, number>;
+    };
 
-function isValidLockEntry(value: unknown): value is CharacterLockEntry {
+export function isValidLockEntry(value: unknown): value is CharacterLockEntry {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
   return (
     typeof v.playerId === "string" &&
+    v.playerId.length > 0 &&
     typeof v.playerName === "string" &&
     typeof v.tokenId === "string" &&
+    v.tokenId.length > 0 &&
     typeof v.tokenName === "string" &&
-    typeof v.lockedAt === "number"
+    typeof v.lockedAt === "number" &&
+    Number.isFinite(v.lockedAt) &&
+    (v.epoch === undefined ||
+      (typeof v.epoch === "number" && Number.isFinite(v.epoch)))
   );
+}
+
+export function isLockRevoked(
+  entry: CharacterLockEntry,
+  roomState: RoomLockState
+): boolean {
+  const minEpoch = roomState.unlockEpoch[entry.playerId] ?? 0;
+  // When unlockEpoch has been used for this player and the entry carries an epoch,
+  // compare monotonically so client/GM clock skew cannot defeat or resurrect locks.
+  if (minEpoch > 0 && typeof entry.epoch === "number") {
+    return entry.epoch < minEpoch;
+  }
+  const unlockedTs = roomState.unlockedAt[entry.playerId] ?? 0;
+  return unlockedTs >= entry.lockedAt;
 }
 
 export function readRoomLockState(metadata: Metadata): RoomLockState {
   const raw = metadata?.[LOCK_ROOM_META_KEY];
   const locks: Record<string, CharacterLockEntry> = {};
   const unlockedAt: Record<string, number> = {};
+  const unlockEpoch: Record<string, number> = {};
 
   if (raw && typeof raw === "object") {
     const obj = raw as Record<string, unknown>;
@@ -46,7 +77,7 @@ export function readRoomLockState(metadata: Metadata): RoomLockState {
       for (const [playerId, entry] of Object.entries(
         obj.locks as Record<string, unknown>
       )) {
-        if (isValidLockEntry(entry)) {
+        if (isValidLockEntry(entry) && entry.playerId === playerId) {
           locks[playerId] = entry;
         }
       }
@@ -60,9 +91,18 @@ export function readRoomLockState(metadata: Metadata): RoomLockState {
         }
       }
     }
+    if (obj.unlockEpoch && typeof obj.unlockEpoch === "object") {
+      for (const [playerId, ep] of Object.entries(
+        obj.unlockEpoch as Record<string, unknown>
+      )) {
+        if (typeof ep === "number" && Number.isFinite(ep)) {
+          unlockEpoch[playerId] = ep;
+        }
+      }
+    }
   }
 
-  return { locks, unlockedAt };
+  return { locks, unlockedAt, unlockEpoch };
 }
 
 export function readPlayerLockMeta(
@@ -113,16 +153,27 @@ export function mergeEffectiveLocks(
 
   const consider = (entry: CharacterLockEntry | null) => {
     if (!entry) return;
-    const unlockedTs = roomState.unlockedAt[entry.playerId] ?? 0;
-    if (unlockedTs >= entry.lockedAt) return;
+    if (isLockRevoked(entry, roomState)) return;
     const prev = merged[entry.playerId];
-    if (!prev || prev.lockedAt < entry.lockedAt) {
+    if (!prev) {
+      merged[entry.playerId] = entry;
+      return;
+    }
+    const prevEpoch = prev.epoch ?? 0;
+    const nextEpoch = entry.epoch ?? 0;
+    if (
+      nextEpoch > prevEpoch ||
+      (nextEpoch === prevEpoch && entry.lockedAt > prev.lockedAt)
+    ) {
       merged[entry.playerId] = entry;
     }
   };
 
   for (const player of players) {
-    consider(readPlayerLockMeta(player.metadata));
+    const entry = readPlayerLockMeta(player.metadata);
+    if (entry && entry.playerId === player.id) {
+      consider(entry);
+    }
   }
 
   if (localMyLock && localMyLock.playerId === myPlayerId) {
@@ -130,8 +181,7 @@ export function mergeEffectiveLocks(
   }
 
   for (const [playerId, entry] of Object.entries(merged)) {
-    const unlockedTs = roomState.unlockedAt[playerId] ?? 0;
-    if (unlockedTs >= entry.lockedAt) {
+    if (isLockRevoked(entry, roomState)) {
       delete merged[playerId];
     }
   }
@@ -159,20 +209,36 @@ export function findOtherOwnerOfToken(
   token: Image,
   myPlayerId: string,
   effectiveLocks: Record<string, CharacterLockEntry>,
-  sceneTokens: Image[]
+  sceneTokens: Image[],
+  allSceneTokenIds?: Set<string>
 ): CharacterLockEntry | null {
   for (const entry of Object.values(effectiveLocks)) {
     if (entry.playerId === myPlayerId) continue;
     if (entry.tokenId === token.id) return entry;
 
-    // Fallback when another player's locked token was re-placed on a new scene
-    const hasExactOnScene = sceneTokens.some((tk) => tk.id === entry.tokenId);
+    // Fallback when another player's locked token was re-placed on a new scene.
+    // Use unfiltered scene IDs when available so hidden/fogged tokens do not
+    // cause false conflicts with same-named visible tokens.
+    const hasExactOnScene = allSceneTokenIds
+      ? allSceneTokenIds.has(entry.tokenId)
+      : sceneTokens.some((tk) => tk.id === entry.tokenId);
     if (!hasExactOnScene) {
       const resolved = resolveLockedTokenOnScene(entry, sceneTokens);
       if (resolved?.id === token.id) return entry;
     }
   }
   return null;
+}
+
+async function fetchFreshRoomLockState(
+  fallback: RoomLockState
+): Promise<RoomLockState> {
+  try {
+    const meta = await OBR.room.getMetadata();
+    return readRoomLockState(meta);
+  } catch {
+    return fallback;
+  }
 }
 
 async function persistRoomLockState(state: RoomLockState): Promise<boolean> {
@@ -200,33 +266,53 @@ export async function clearMyLocalAndPlayerLock(): Promise<void> {
 export async function claimCharacterLock(
   entry: CharacterLockEntry,
   currentRoomState: RoomLockState
-): Promise<RoomLockState> {
-  saveLocalLock(OBR.room.id, entry);
+): Promise<{
+  nextState: RoomLockState;
+  entry: CharacterLockEntry;
+  persisted: boolean;
+}> {
+  const freshState = await fetchFreshRoomLockState(currentRoomState);
+  const stampedEntry: CharacterLockEntry = {
+    ...entry,
+    epoch: freshState.unlockEpoch[entry.playerId] ?? 0,
+  };
 
+  let playerMetaOk = false;
   try {
     await OBR.player.setMetadata({
-      [LOCK_PLAYER_META_KEY]: entry,
+      [LOCK_PLAYER_META_KEY]: stampedEntry,
     });
+    playerMetaOk = true;
   } catch {
-    // ignore
+    playerMetaOk = false;
   }
 
   const nextState: RoomLockState = {
     locks: {
-      ...currentRoomState.locks,
-      [entry.playerId]: entry,
+      ...freshState.locks,
+      [stampedEntry.playerId]: stampedEntry,
     },
-    unlockedAt: { ...currentRoomState.unlockedAt },
+    unlockedAt: { ...freshState.unlockedAt },
+    unlockEpoch: { ...freshState.unlockEpoch },
   };
 
-  await persistRoomLockState(nextState);
+  const roomMetaOk = await persistRoomLockState(nextState);
+  if (!playerMetaOk && !roomMetaOk) {
+    return { nextState: freshState, entry: stampedEntry, persisted: false };
+  }
 
-  const msg: LockSyncMessage = { type: "LOCK", entry };
+  saveLocalLock(OBR.room.id, stampedEntry);
+
+  const msg: LockSyncMessage = { type: "LOCK", entry: stampedEntry };
   await OBR.broadcast.sendMessage(CHANNEL_LOCK_SYNC, msg, {
     destination: "REMOTE",
   });
 
-  return nextState;
+  return {
+    nextState: roomMetaOk ? nextState : freshState,
+    entry: stampedEntry,
+    persisted: true,
+  };
 }
 
 export async function gmUnlockPlayer(
@@ -236,21 +322,41 @@ export async function gmUnlockPlayer(
   const role = await OBR.player.getRole();
   if (role !== "GM") return currentRoomState;
 
-  const ts = Date.now();
-  const nextLocks = { ...currentRoomState.locks };
+  const freshState = await fetchFreshRoomLockState(currentRoomState);
+  const existing = freshState.locks[playerId];
+  const ts = Math.max(
+    Date.now(),
+    (freshState.unlockedAt[playerId] ?? 0) + 1,
+    existing ? existing.lockedAt : 0
+  );
+  const nextEpoch = Math.max(
+    (freshState.unlockEpoch[playerId] ?? 0) + 1,
+    typeof existing?.epoch === "number" ? existing.epoch + 1 : 0
+  );
+  const nextLocks = { ...freshState.locks };
   delete nextLocks[playerId];
 
   const nextState: RoomLockState = {
     locks: nextLocks,
     unlockedAt: {
-      ...currentRoomState.unlockedAt,
+      ...freshState.unlockedAt,
       [playerId]: ts,
+    },
+    unlockEpoch: {
+      ...freshState.unlockEpoch,
+      [playerId]: nextEpoch,
     },
   };
 
-  await persistRoomLockState(nextState);
+  const persisted = await persistRoomLockState(nextState);
+  if (!persisted) return freshState;
 
-  const msg: LockSyncMessage = { type: "UNLOCK", playerId, unlockedAt: ts };
+  const msg: LockSyncMessage = {
+    type: "UNLOCK",
+    playerId,
+    unlockedAt: ts,
+    unlockEpoch: nextEpoch,
+  };
   await OBR.broadcast.sendMessage(CHANNEL_LOCK_SYNC, msg, {
     destination: "REMOTE",
   });
@@ -265,23 +371,45 @@ export async function gmUnlockAll(
   const role = await OBR.player.getRole();
   if (role !== "GM") return currentRoomState;
 
-  const ts = Date.now();
-  const nextUnlockedAt = { ...currentRoomState.unlockedAt };
-  for (const pid of Object.keys(currentRoomState.locks)) {
-    nextUnlockedAt[pid] = ts;
-  }
-  for (const pid of playerIds) {
-    nextUnlockedAt[pid] = ts;
+  const freshState = await fetchFreshRoomLockState(currentRoomState);
+  const now = Date.now();
+  const nextUnlockedAt = { ...freshState.unlockedAt };
+  const nextUnlockEpoch = { ...freshState.unlockEpoch };
+  const ids = new Set<string>([
+    ...Object.keys(freshState.locks),
+    ...playerIds,
+  ]);
+  const updatedEpochs: Record<string, number> = {};
+
+  for (const pid of ids) {
+    const existing = freshState.locks[pid];
+    nextUnlockedAt[pid] = Math.max(
+      now,
+      (freshState.unlockedAt[pid] ?? 0) + 1,
+      existing ? existing.lockedAt : 0
+    );
+    const nextEpoch = Math.max(
+      (freshState.unlockEpoch[pid] ?? 0) + 1,
+      typeof existing?.epoch === "number" ? existing.epoch + 1 : 0
+    );
+    nextUnlockEpoch[pid] = nextEpoch;
+    updatedEpochs[pid] = nextEpoch;
   }
 
   const nextState: RoomLockState = {
     locks: {},
     unlockedAt: nextUnlockedAt,
+    unlockEpoch: nextUnlockEpoch,
   };
 
-  await persistRoomLockState(nextState);
+  const persisted = await persistRoomLockState(nextState);
+  if (!persisted) return freshState;
 
-  const msg: LockSyncMessage = { type: "UNLOCK_ALL", unlockedAt: ts };
+  const msg: LockSyncMessage = {
+    type: "UNLOCK_ALL",
+    unlockedAt: now,
+    unlockEpoch: updatedEpochs,
+  };
   await OBR.broadcast.sendMessage(CHANNEL_LOCK_SYNC, msg, {
     destination: "REMOTE",
   });
@@ -291,42 +419,63 @@ export async function gmUnlockAll(
 
 export async function gmPersistIncomingLock(
   entry: CharacterLockEntry,
-  currentRoomState: RoomLockState,
-  sceneTokens: Image[]
+  currentRoomState: RoomLockState
 ): Promise<{ nextState: RoomLockState; rejected: boolean }> {
   const role = await OBR.player.getRole();
   if (role !== "GM") return { nextState: currentRoomState, rejected: false };
 
-  const unlockedTs = currentRoomState.unlockedAt[entry.playerId] ?? 0;
-  if (unlockedTs >= entry.lockedAt) {
-    return { nextState: currentRoomState, rejected: true };
+  const [freshState, players, ready] = await Promise.all([
+    fetchFreshRoomLockState(currentRoomState),
+    OBR.party.getPlayers().catch(() => [] as Player[]),
+    OBR.scene.isReady().catch(() => false),
+  ]);
+
+  if (isLockRevoked(entry, freshState)) {
+    return { nextState: freshState, rejected: true };
   }
 
-  // Reject if another player already owns the exact same token
-  for (const existing of Object.values(currentRoomState.locks)) {
+  let allSceneTokens: Image[] = [];
+  if (ready) {
+    try {
+      allSceneTokens = await OBR.scene.items.getItems(isImage);
+    } catch {
+      allSceneTokens = [];
+    }
+  }
+
+  const mergedLocks = mergeEffectiveLocks(freshState, players, null, "");
+
+  // Reject if another player already owns the exact same token (or unique re-placed name)
+  for (const existing of Object.values(mergedLocks)) {
     if (existing.playerId === entry.playerId) continue;
     const conflictExact = existing.tokenId === entry.tokenId;
-    const existingHasSceneToken = sceneTokens.some(
+    const existingHasSceneToken = allSceneTokens.some(
       (tk) => tk.id === existing.tokenId
     );
-    const conflictByName =
-      !existingHasSceneToken &&
-      existing.tokenName.trim().toLowerCase() ===
-        entry.tokenName.trim().toLowerCase();
+    const targetName = existing.tokenName.trim().toLowerCase();
+    const entryName = entry.tokenName.trim().toLowerCase();
+    let conflictByName = false;
+    if (!existingHasSceneToken && targetName && targetName === entryName) {
+      const byName = allSceneTokens.filter(
+        (tk) => getTokenDisplayName(tk, "").trim().toLowerCase() === targetName
+      );
+      conflictByName = byName.length === 1 && byName[0].id === entry.tokenId;
+    }
 
     if (conflictExact || conflictByName) {
-      const nextState = await gmUnlockPlayer(entry.playerId, currentRoomState);
+      const nextState = await gmUnlockPlayer(entry.playerId, freshState);
       return { nextState, rejected: true };
     }
   }
 
   const nextState: RoomLockState = {
     locks: {
-      ...currentRoomState.locks,
+      ...freshState.locks,
       [entry.playerId]: entry,
     },
-    unlockedAt: { ...currentRoomState.unlockedAt },
+    unlockedAt: { ...freshState.unlockedAt },
+    unlockEpoch: { ...freshState.unlockEpoch },
   };
-  await persistRoomLockState(nextState);
-  return { nextState, rejected: false };
+  const persisted = await persistRoomLockState(nextState);
+  return { nextState: persisted ? nextState : freshState, rejected: false };
 }

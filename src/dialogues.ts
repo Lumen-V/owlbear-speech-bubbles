@@ -249,24 +249,75 @@ export function getStarterDialogues(): DialogueScript[] {
   ];
 }
 
+const VALID_STYLES = new Set<string>(["speech", "whisper", "shout", "thought"]);
+
+function isValidDialogueLine(value: unknown): value is DialogueLine {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.id === "string" &&
+    v.id.length > 0 &&
+    typeof v.tokenId === "string" &&
+    (v.speakerSlot === undefined ||
+      (typeof v.speakerSlot === "number" && Number.isFinite(v.speakerSlot))) &&
+    typeof v.text === "string" &&
+    typeof v.style === "string" &&
+    VALID_STYLES.has(v.style) &&
+    typeof v.delayMs === "number" &&
+    Number.isFinite(v.delayMs) &&
+    v.delayMs > 0
+  );
+}
+
+function sanitizeDialogueScript(value: unknown): DialogueScript | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  if (
+    typeof v.id !== "string" ||
+    v.id.length === 0 ||
+    typeof v.name !== "string" ||
+    !Array.isArray(v.lines)
+  ) {
+    return null;
+  }
+  return {
+    id: v.id,
+    name: v.name,
+    lines: v.lines.filter(isValidDialogueLine),
+  };
+}
+
 export function loadDialogues(): DialogueScript[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
+        const validScripts = parsed
+          .map(sanitizeDialogueScript)
+          .filter((s): s is DialogueScript => s !== null);
         if (!localStorage.getItem(MIGRATION_KEY)) {
           localStorage.setItem(MIGRATION_KEY, "1");
-          // Keep user's custom scripts (non-old-starters), prepend the rich v2 pack
-          const custom = parsed.filter(
-            (s) =>
-              s?.id !== "starter-guard-bandit" && s?.id !== "starter-goblins-argue"
-          );
-          const merged = [...getStarterDialogues(), ...custom];
+          // Keep user's custom scripts (non-old-starters), deduplicated by id
+          const starters = getStarterDialogues();
+          const seenIds = new Set<string>(starters.map((s) => s.id));
+          const custom: DialogueScript[] = [];
+          for (const s of validScripts) {
+            if (
+              s.id === "starter-guard-bandit" ||
+              s.id === "starter-goblins-argue" ||
+              seenIds.has(s.id)
+            ) {
+              continue;
+            }
+            seenIds.add(s.id);
+            custom.push(s);
+          }
+          const merged = [...starters, ...custom];
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
           return merged;
         }
-        return parsed;
+        return validScripts;
       }
     }
   } catch {

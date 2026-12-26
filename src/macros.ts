@@ -33,12 +33,29 @@ export interface CustomMacroItem {
   style: BubbleStylePreset;
 }
 
+const VALID_STYLES = new Set<string>(["speech", "whisper", "shout", "thought"]);
+
+function isValidCustomMacro(value: unknown): value is CustomMacroItem {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.id === "string" &&
+    v.id.length > 0 &&
+    typeof v.label === "string" &&
+    typeof v.text === "string" &&
+    typeof v.style === "string" &&
+    VALID_STYLES.has(v.style)
+  );
+}
+
 export function loadCustomMacros(): CustomMacroItem[] {
   try {
     const raw = localStorage.getItem(CUSTOM_MACROS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(isValidCustomMacro);
+      }
     }
   } catch {
     // ignore

@@ -134,6 +134,36 @@ function pointInRing(pt: Vector2, ring: Vector2[]): boolean {
   return countRayCrossings(pt, ring) % 2 === 1;
 }
 
+function isLeft(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  px: number,
+  py: number
+): number {
+  return (bx - ax) * (py - ay) - (px - ax) * (by - ay);
+}
+
+function computeWindingNumber(pt: Vector2, ring: Vector2[]): number {
+  let winding = 0;
+  const n = ring.length;
+  if (n < 3) return 0;
+
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    if (a.y <= pt.y) {
+      if (b.y > pt.y && isLeft(a.x, a.y, b.x, b.y, pt.x, pt.y) > 0) {
+        winding++;
+      }
+    } else if (b.y <= pt.y && isLeft(a.x, a.y, b.x, b.y, pt.x, pt.y) < 0) {
+      winding--;
+    }
+  }
+  return winding;
+}
+
 function cross(o: Vector2, a: Vector2, b: Vector2): number {
   return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 }
@@ -310,6 +340,33 @@ function sampleCubic(
   return out;
 }
 
+function sampleConic(
+  p0: Vector2,
+  cp: Vector2,
+  p1: Vector2,
+  weight: number,
+  steps = 8
+): Vector2[] {
+  // Rational quadratic Bezier approximation for Skia/OBR CONIC commands
+  if (!Number.isFinite(weight) || weight < 0 || weight === 1) {
+    return sampleQuad(p0, cp, p1, steps);
+  }
+  const out: Vector2[] = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const w0 = mt * mt;
+    const w1 = 2 * mt * t * weight;
+    const w2 = t * t;
+    const denom = w0 + w1 + w2;
+    out.push({
+      x: (w0 * p0.x + w1 * cp.x + w2 * p1.x) / denom,
+      y: (w0 * p0.y + w1 * cp.y + w2 * p1.y) / denom,
+    });
+  }
+  return out;
+}
+
 function parsePathFog(path: Path): ParsedFogShape | null {
   const subpaths: Vector2[][] = [];
   let current: Vector2[] = [];
@@ -330,7 +387,9 @@ function parsePathFog(path: Path): ParsedFogShape | null {
       last = end;
     } else if (op === Command.CONIC) {
       const end = { x: cmd[3], y: cmd[4] };
-      current.push(...sampleQuad(last, { x: cmd[1], y: cmd[2] }, end));
+      current.push(
+        ...sampleConic(last, { x: cmd[1], y: cmd[2] }, end, cmd[5])
+      );
       last = end;
     } else if (op === Command.CUBIC) {
       const end = { x: cmd[5], y: cmd[6] };
@@ -356,17 +415,24 @@ function parsePathFog(path: Path): ParsedFogShape | null {
   );
   const allPts = worldRings.flat();
   const bounds = computePolygonBounds(allPts);
+  const useNonZero = path.fillRule?.toLowerCase() === "nonzero";
 
   return {
     zIndex: path.zIndex,
     visible: path.visible,
     bounds,
     contains: (pt) => {
+      if (useNonZero) {
+        let winding = 0;
+        for (const ring of worldRings) {
+          winding += computeWindingNumber(pt, ring);
+        }
+        return winding !== 0;
+      }
       let totalCrossings = 0;
       for (const ring of worldRings) {
         totalCrossings += countRayCrossings(pt, ring);
       }
-      // Both Owlbear static fog even-odd cutouts and single rings work with parity
       return totalCrossings % 2 === 1;
     },
   };
@@ -374,10 +440,13 @@ function parsePathFog(path: Path): ParsedFogShape | null {
 
 function parseLight(light: Light): ParsedLight | null {
   if (!light.visible || light.attenuationRadius <= 0) return null;
+  const scaleFactor = Math.max(Math.abs(light.scale.x), Math.abs(light.scale.y));
+  const effectiveRadius =
+    light.attenuationRadius * (scaleFactor > 0 ? scaleFactor : 1);
   return {
     origin: { x: light.position.x, y: light.position.y },
-    radius: light.attenuationRadius,
-    radiusSq: light.attenuationRadius * light.attenuationRadius,
+    radius: effectiveRadius,
+    radiusSq: effectiveRadius * effectiveRadius,
     outerAngle: light.outerAngle,
     rotationRad: (light.rotation * Math.PI) / 180,
   };
@@ -504,7 +573,8 @@ export async function loadFogVisibilityState(
       return !parent || parent.visible;
     });
 
-    // Prefer PRIMARY vision lights when present (matches Dynamic Fog behavior)
+    // Prefer PRIMARY vision lights when present: SECONDARY/AUXILIARY lights do not
+    // grant Dynamic Fog reveal on their own when primary vision sources exist.
     const primaryLights = visibleLights.filter((l) => l.lightType === "PRIMARY");
     const chosenLights = primaryLights.length > 0 ? primaryLights : visibleLights;
     const lights: ParsedLight[] = [];
@@ -545,7 +615,8 @@ export function isTokenUnderFog(
   token: Item,
   state: FogVisibilityState | null
 ): boolean {
-  if (!state) return false;
+  // Fail closed when fog state could not be loaded (e.g. IPC error)
+  if (!state) return true;
   // Fast exit when there is no fog fill and no visible fog shapes
   if (
     !state.fogFilled &&
@@ -582,9 +653,14 @@ export function isTokenUnderFog(
 }
 
 export async function isTokenIdUnderFog(tokenId: string): Promise<boolean> {
-  const items = await OBR.scene.items.getItems();
-  const token = items.find((i) => i.id === tokenId);
-  if (!token) return false;
-  const state = await loadFogVisibilityState(items, [tokenId]);
-  return isTokenUnderFog(token, state);
+  try {
+    const items = await OBR.scene.items.getItems();
+    const token = items.find((i) => i.id === tokenId);
+    // Fail closed if the token cannot be found
+    if (!token) return true;
+    const state = await loadFogVisibilityState(items, [tokenId]);
+    return isTokenUnderFog(token, state);
+  } catch {
+    return true;
+  }
 }
