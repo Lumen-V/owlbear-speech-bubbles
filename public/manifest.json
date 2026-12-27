@@ -1,8 +1,8 @@
 {
   "name": "Speech Bubbles",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "manifest_version": 1,
-  "description": "In-character speech bubbles with distance hearing, live typing indicators, archetype & custom macros, color themes, per-room persisted log, hidden/fog concealment, player character lock & GM unlock panel, GM-only dialogues, RU/EN localization, and mobile layout.",
+  "description": "Speech bubbles with distance hearing, macros, GM dialogues, fog/hidden checks, character lock, and saved log.",
   "icon": "/icon.svg",
   "action": {
     "title": "Speech Bubbles",
