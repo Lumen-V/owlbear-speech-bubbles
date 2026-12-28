@@ -536,7 +536,8 @@ export async function clearAllLocalBubbles(): Promise<void> {
 }
 
 export async function removeBubblesForHiddenTokens(
-  sceneItems?: Item[]
+  sceneItems?: Item[],
+  exemptVisibleTokenId?: string | null
 ): Promise<boolean> {
   const ready = await OBR.scene.isReady();
   if (!ready) return false;
@@ -576,7 +577,11 @@ export async function removeBubblesForHiddenTokens(
   const visibleIds = new Set<string>();
   for (const tokenId of candidateTokenIds) {
     const token = itemById.get(tokenId);
-    if (token && token.visible && !isTokenUnderFog(token, fogState)) {
+    if (!token || !token.visible) continue;
+    if (
+      (exemptVisibleTokenId && tokenId === exemptVisibleTokenId) ||
+      !isTokenUnderFog(token, fogState)
+    ) {
       visibleIds.add(tokenId);
     }
   }
@@ -759,9 +764,10 @@ export async function renderReceivedSpeechBubble(
     const ready = await OBR.scene.isReady();
     if (!ready || isStale()) return null;
 
-    const [speakerItems, role] = await Promise.all([
+    const [speakerItems, role, myPlayerId] = await Promise.all([
       OBR.scene.items.getItems((item) => item.id === payload.tokenId),
       OBR.player.getRole(),
+      OBR.player.getId(),
     ]);
     if (isStale()) return null;
 
@@ -771,10 +777,14 @@ export async function renderReceivedSpeechBubble(
     await clearTypingIndicator(payload.tokenId);
     if (isStale()) return null;
 
-    // Never render or log bubbles for missing, hidden, or fog-covered tokens for non-GM players
+    // Never render or log bubbles for missing or GM-hidden tokens for non-GM players.
+    // Let the sender always see their own bubble from a visible token even if fog
+    // geometry marks it unlit or fails to compute.
+    const isOwnSender = payload.senderPlayerId === myPlayerId;
     const hiddenForPlayer =
       !speaker ||
-      (role !== "GM" && (!speaker.visible || (await isTokenIdUnderFog(speaker.id))));
+      (role !== "GM" &&
+        (!speaker.visible || (!isOwnSender && (await isTokenIdUnderFog(speaker.id)))));
     if (isStale() || hiddenForPlayer) {
       return null;
     }
@@ -872,7 +882,7 @@ export async function renderReceivedSpeechBubble(
       if (
         !freshSpeaker ||
         !freshSpeaker.visible ||
-        (await isTokenIdUnderFog(payload.tokenId))
+        (!isOwnSender && (await isTokenIdUnderFog(payload.tokenId)))
       ) {
         return null;
       }
@@ -980,6 +990,7 @@ export async function broadcastSpeechBubble(params: {
   durationMs: number;
   showName: boolean;
   distance: DistanceConfig;
+  allowOwnLocked?: boolean;
 }): Promise<void> {
   const [senderPlayerId, role, latestItems] = await Promise.all([
     OBR.player.getId(),
@@ -989,14 +1000,23 @@ export async function broadcastSpeechBubble(params: {
   const token = latestItems[0];
   if (!token) return;
 
-  const concealed = !token.visible || (await isTokenIdUnderFog(token.id));
+  // Non-GM players can never speak from GM-hidden tokens.
+  if (role !== "GM" && !token.visible) return;
 
-  // Non-GM players cannot broadcast bubbles from hidden or fog-covered tokens
-  if (role !== "GM" && concealed) return;
+  const isOwnVisibleLocked = Boolean(
+    role !== "GM" && params.allowOwnLocked && token.visible
+  );
+  const inFog = await isTokenIdUnderFog(token.id);
+  const concealed = !token.visible || inFog;
+
+  // Non-GM players cannot speak from fog-covered tokens unless it is their own locked character.
+  if (role !== "GM" && concealed && !isOwnVisibleLocked) return;
 
   // OBR broadcasts traverse all clients in the room, so keeping concealed GM
   // messages local-only is the safe default against leaking secret messages.
-  const destination = concealed ? "LOCAL" : "ALL";
+  // For a player's own visible locked character, send to ALL so the GM and
+  // players with line of sight still receive it (others suppress it on receipt).
+  const destination = concealed && !isOwnVisibleLocked ? "LOCAL" : "ALL";
 
   const payload: SpeechBroadcastPayload = {
     bubbleId: crypto.randomUUID(),

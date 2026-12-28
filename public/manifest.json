@@ -1,6 +1,6 @@
 {
   "name": "Speech Bubbles",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "manifest_version": 1,
   "description": "Speech bubbles with distance hearing, macros, GM dialogues, fog/hidden checks, character lock, and saved log.",
   "icon": "/icon.svg",

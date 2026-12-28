@@ -920,13 +920,43 @@ input[type="text"] {
 
 .player-item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 7px 9px;
   border-radius: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+.player-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-id-tag {
+  font-size: 9.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.player-assign-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.player-assign-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 11px;
 }
 
 .player-info {

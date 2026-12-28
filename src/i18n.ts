@@ -59,6 +59,8 @@ export interface Translations {
   playersEmpty: string;
   playersUnlockAll: string;
   playersUnlockBtn: string;
+  playersAssignBtn: string;
+  playersPickToken: string;
   playersNotLocked: string;
   playersOffline: string;
   playersUnknownPlayer: string;
@@ -147,6 +149,8 @@ const RU: Translations = {
   playersEmpty: "В комнате пока нет игроков и закреплённых персонажей.",
   playersUnlockAll: "Разблокировать всех",
   playersUnlockBtn: "Разблокировать",
+  playersAssignBtn: "Назначить",
+  playersPickToken: "— выбрать токен —",
   playersNotLocked: "Персонаж не закреплён",
   playersOffline: "не в сети",
   playersUnknownPlayer: "Игрок",
@@ -235,6 +239,8 @@ const EN: Translations = {
   playersEmpty: "No players or locked characters in this room yet.",
   playersUnlockAll: "Unlock all",
   playersUnlockBtn: "Unlock",
+  playersAssignBtn: "Assign",
+  playersPickToken: "— pick token —",
   playersNotLocked: "No character locked",
   playersOffline: "offline",
   playersUnknownPlayer: "Player",

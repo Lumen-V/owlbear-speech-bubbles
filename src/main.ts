@@ -6,6 +6,7 @@ import {
   claimCharacterLock,
   clearMyLocalAndPlayerLock,
   findOtherOwnerOfToken,
+  gmAssignPlayerLock,
   gmPersistIncomingLock,
   gmUnlockAll,
   gmUnlockPlayer,
@@ -627,9 +628,14 @@ function renderPlayersPanel(): void {
   for (const pid of allIds) {
     const connected = connectedById.get(pid);
     const lock = effectiveLocks[pid] ?? null;
+    const displayName =
+      connected?.name || lock?.playerName || tr.playersUnknownPlayer;
 
     const li = document.createElement("li");
     li.className = "player-item";
+
+    const topRow = document.createElement("div");
+    topRow.className = "player-top-row";
 
     const info = document.createElement("div");
     info.className = "player-info";
@@ -643,10 +649,14 @@ function renderPlayersPanel(): void {
 
     const nameEl = document.createElement("span");
     nameEl.className = "player-name";
-    nameEl.textContent =
-      connected?.name || lock?.playerName || tr.playersUnknownPlayer;
+    nameEl.textContent = displayName;
 
-    nameRow.append(dot, nameEl);
+    const idBadge = document.createElement("span");
+    idBadge.className = "player-id-tag";
+    idBadge.textContent = `#${pid.slice(0, 4)}`;
+    idBadge.title = pid;
+
+    nameRow.append(dot, nameEl, idBadge);
 
     if (!connected) {
       const off = document.createElement("span");
@@ -657,10 +667,20 @@ function renderPlayersPanel(): void {
 
     const charEl = document.createElement("div");
     charEl.className = `player-char ${lock ? "locked" : ""}`;
-    charEl.textContent = lock ? lock.tokenName : tr.playersNotLocked;
+    if (lock) {
+      const resolved = resolveLockedTokenOnScene(lock, tokens);
+      const liveTokenName = resolved
+        ? getTokenDisplayName(resolved, tr.unnamedToken)
+        : lock.tokenName;
+      const tokShortId = (resolved?.id ?? lock.tokenId).slice(0, 4);
+      charEl.textContent = `${liveTokenName} (#${tokShortId})`;
+      charEl.title = `ID: ${resolved?.id ?? lock.tokenId}`;
+    } else {
+      charEl.textContent = tr.playersNotLocked;
+    }
 
     info.append(nameRow, charEl);
-    li.appendChild(info);
+    topRow.appendChild(info);
 
     if (lock) {
       const unlockBtn = document.createElement("button");
@@ -675,7 +695,56 @@ function renderPlayersPanel(): void {
           renderPlayersPanel();
         });
       });
-      li.appendChild(unlockBtn);
+      topRow.appendChild(unlockBtn);
+    }
+
+    li.appendChild(topRow);
+
+    // Direct GM assignment by exact playerId + tokenId
+    if (tokens.length > 0) {
+      const assignRow = document.createElement("div");
+      assignRow.className = "player-assign-row";
+
+      const tokSel = document.createElement("select");
+      const emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = tr.playersPickToken;
+      tokSel.appendChild(emptyOpt);
+
+      const resolvedId = lock
+        ? (resolveLockedTokenOnScene(lock, tokens)?.id ?? lock.tokenId)
+        : "";
+      for (const tk of tokens) {
+        const opt = document.createElement("option");
+        opt.value = tk.id;
+        opt.textContent = `${getTokenDisplayName(tk, tr.unnamedToken)} (#${tk.id.slice(0, 4)})`;
+        if (tk.id === resolvedId) opt.selected = true;
+        tokSel.appendChild(opt);
+      }
+
+      const assignBtn = document.createElement("button");
+      assignBtn.type = "button";
+      assignBtn.className = "mini-action-btn primary";
+      assignBtn.textContent = tr.playersAssignBtn;
+      assignBtn.disabled = !tokSel.value;
+      tokSel.addEventListener("change", () => {
+        assignBtn.disabled = !tokSel.value;
+      });
+      assignBtn.addEventListener("click", () => {
+        const chosen = tokens.find((tk) => tk.id === tokSel.value);
+        if (!chosen) return;
+        void gmAssignPlayerLock(pid, displayName, chosen, roomLockState).then(
+          (nextState) => {
+            roomLockState = nextState;
+            recomputeEffectiveLocks(false);
+            renderTokenOptions();
+            renderPlayersPanel();
+          }
+        );
+      });
+
+      assignRow.append(tokSel, assignBtn);
+      li.appendChild(assignRow);
     }
 
     playersList.appendChild(li);
@@ -949,6 +1018,7 @@ function renderMacros(): void {
           clearCells: range.clear,
           maxCells: range.max,
         },
+        allowOwnLocked: Boolean(getMyActiveLock()),
       });
     });
 
@@ -1257,10 +1327,19 @@ async function refreshTokens(): Promise<void> {
   }
   foggedTokenIds = nextFogged;
 
+  const ownVisibleLocked =
+    playerRole !== "GM" && myLock
+      ? resolveLockedTokenOnScene(myLock, candidates)
+      : null;
+
   const filtered =
     playerRole === "GM"
       ? candidates
-      : candidates.filter((item) => !nextFogged.has(item.id));
+      : candidates.filter(
+          (item) =>
+            !nextFogged.has(item.id) ||
+            (ownVisibleLocked !== null && item.id === ownVisibleLocked.id)
+        );
 
   const locale = currentLang === "ru" ? "ru" : "en";
   filtered.sort((a, b) =>
@@ -1369,6 +1448,7 @@ async function handleSend(): Promise<void> {
       durationMs,
       showName: showNameCheckbox.checked,
       distance: getDistanceConfigForStyle(selectedStyle),
+      allowOwnLocked: Boolean(getMyActiveLock()),
     });
     messageInput.value = "";
     lastTypingSentAt = 0;
@@ -1554,6 +1634,8 @@ function setupDomEvents(): void {
       playerName: myPlayerName || t().playersUnknownPlayer,
       tokenId: token.id,
       tokenName: getTokenDisplayName(token, t().unnamedToken),
+      tokenRawName: token.name || "",
+      tokenImageUrl: token.image?.url || "",
       lockedAt: Date.now(),
     };
     pendingLockConfirm = false;
@@ -1837,7 +1919,7 @@ async function init(): Promise<void> {
 
       if (msg.type === "LOCK") {
         if (!isValidLockEntry(msg.entry)) return;
-        if (!sender || sender.id !== msg.entry.playerId) return;
+        if (!sender || (sender.role !== "GM" && sender.id !== msg.entry.playerId)) return;
 
         if (playerRole === "GM") {
           void gmPersistIncomingLock(msg.entry, roomLockState).then(
@@ -1853,6 +1935,7 @@ async function init(): Promise<void> {
           const prevEpoch = prev?.epoch ?? 0;
           const nextEpoch = msg.entry.epoch ?? 0;
           const isNewer =
+            sender.role === "GM" ||
             !prev ||
             nextEpoch > prevEpoch ||
             (nextEpoch === prevEpoch && msg.entry.lockedAt >= prev.lockedAt);
@@ -1862,9 +1945,14 @@ async function init(): Promise<void> {
               unlockedAt: { ...roomLockState.unlockedAt },
               unlockEpoch: { ...roomLockState.unlockEpoch },
             };
+            if (msg.entry.playerId === myPlayerId) {
+              localMyLock = msg.entry;
+              saveLocalLock(OBR.room.id, msg.entry);
+            }
           }
           recomputeEffectiveLocks(false);
           renderTokenOptions();
+          renderListenerOptions();
         }
         return;
       }
@@ -1991,7 +2079,7 @@ async function init(): Promise<void> {
       if (!ready) stopDialoguePlayback();
       sceneWarning.classList.toggle("hidden", ready);
       if (ready && playerRole !== "GM") {
-        await removeBubblesForHiddenTokens();
+        await removeBubblesForHiddenTokens(undefined, getResolvedLockedToken()?.id);
       }
       await refreshTokens();
       await refreshActiveBubbles();
@@ -2009,7 +2097,7 @@ async function init(): Promise<void> {
     OBR.scene.items.onChange((items) => {
       void refreshTokens();
       if (playerRole !== "GM") {
-        void removeBubblesForHiddenTokens(items).then((removed) => {
+        void removeBubblesForHiddenTokens(items, getResolvedLockedToken()?.id).then((removed) => {
           if (removed) return refreshActiveBubbles();
         });
       } else {
@@ -2020,7 +2108,7 @@ async function init(): Promise<void> {
     OBR.scene.fog.onChange(() => {
       void refreshTokens();
       if (playerRole !== "GM") {
-        void removeBubblesForHiddenTokens().then((removed) => {
+        void removeBubblesForHiddenTokens(undefined, getResolvedLockedToken()?.id).then((removed) => {
           if (removed) return refreshActiveBubbles();
         });
       } else {
@@ -2033,7 +2121,28 @@ async function init(): Promise<void> {
     });
 
     OBR.player.onChange((player) => {
+      const prevName = myPlayerName;
       myPlayerName = player.name;
+      // Keep the bound player display name up to date without altering playerId / tokenId
+      if (
+        playerRole !== "GM" &&
+        player.name &&
+        player.name !== prevName &&
+        localMyLock &&
+        getMyActiveLock() &&
+        localMyLock.playerId === myPlayerId
+      ) {
+        const updated: CharacterLockEntry = {
+          ...localMyLock,
+          playerName: player.name,
+        };
+        localMyLock = updated;
+        saveLocalLock(OBR.room.id, updated);
+        void claimCharacterLock(updated, roomLockState).then((res) => {
+          roomLockState = res.nextState;
+          recomputeEffectiveLocks(false);
+        });
+      }
       if (player.role !== playerRole) {
         playerRole = player.role;
         updateRoleUi();
@@ -2041,7 +2150,7 @@ async function init(): Promise<void> {
         void refreshTokens();
         renderPlayersPanel();
         if (playerRole !== "GM") {
-          void removeBubblesForHiddenTokens().then((removed) => {
+          void removeBubblesForHiddenTokens(undefined, getResolvedLockedToken()?.id).then((removed) => {
             if (removed) return refreshActiveBubbles();
           });
         } else {

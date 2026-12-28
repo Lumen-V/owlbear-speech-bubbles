@@ -10,6 +10,8 @@ export interface CharacterLockEntry {
   playerName: string;
   tokenId: string;
   tokenName: string;
+  tokenRawName?: string;
+  tokenImageUrl?: string;
   lockedAt: number;
   epoch?: number;
 }
@@ -44,6 +46,8 @@ export function isValidLockEntry(value: unknown): value is CharacterLockEntry {
     typeof v.tokenId === "string" &&
     v.tokenId.length > 0 &&
     typeof v.tokenName === "string" &&
+    (v.tokenRawName === undefined || typeof v.tokenRawName === "string") &&
+    (v.tokenImageUrl === undefined || typeof v.tokenImageUrl === "string") &&
     typeof v.lockedAt === "number" &&
     Number.isFinite(v.lockedAt) &&
     (v.epoch === undefined ||
@@ -193,16 +197,45 @@ export function resolveLockedTokenOnScene(
   lock: CharacterLockEntry,
   sceneTokens: Image[]
 ): Image | null {
+  // 1. Primary binding: exact Owlbear token ID
   const exact = sceneTokens.find((tk) => tk.id === lock.tokenId);
   if (exact) return exact;
 
-  const targetName = lock.tokenName.trim().toLowerCase();
-  if (!targetName) return null;
+  // 2. Fallback across scenes/renames: unique portrait image URL
+  if (lock.tokenImageUrl) {
+    const byImage = sceneTokens.filter(
+      (tk) => tk.image?.url === lock.tokenImageUrl
+    );
+    if (byImage.length === 1) return byImage[0];
+  }
 
-  const byName = sceneTokens.filter(
-    (tk) => getTokenDisplayName(tk, "").trim().toLowerCase() === targetName
+  // 3. Fallback: unique raw token asset name (unaffected by map label edits)
+  const rawName = lock.tokenRawName?.trim().toLowerCase() ?? "";
+  if (rawName) {
+    const byRawName = sceneTokens.filter(
+      (tk) => (tk.name ?? "").trim().toLowerCase() === rawName
+    );
+    if (byRawName.length === 1) return byRawName[0];
+  }
+
+  // 4. Fallback: unique display name match
+  const targetName = lock.tokenName.trim().toLowerCase();
+  if (targetName) {
+    const byName = sceneTokens.filter(
+      (tk) => getTokenDisplayName(tk, "").trim().toLowerCase() === targetName
+    );
+    if (byName.length === 1) return byName[0];
+  }
+
+  // 5. Fallback: unique token created/owned by this player ID
+  const byOwner = sceneTokens.filter(
+    (tk) =>
+      (tk.layer === "CHARACTER" || tk.layer === "MOUNT") &&
+      tk.createdUserId === lock.playerId
   );
-  return byName.length === 1 ? byName[0] : null;
+  if (byOwner.length === 1) return byOwner[0];
+
+  return null;
 }
 
 export function findOtherOwnerOfToken(
@@ -313,6 +346,63 @@ export async function claimCharacterLock(
     entry: stampedEntry,
     persisted: true,
   };
+}
+
+export async function gmAssignPlayerLock(
+  playerId: string,
+  playerName: string,
+  token: Image,
+  currentRoomState: RoomLockState
+): Promise<RoomLockState> {
+  const role = await OBR.player.getRole();
+  if (role !== "GM") return currentRoomState;
+
+  const freshState = await fetchFreshRoomLockState(currentRoomState);
+  const existing = freshState.locks[playerId];
+  const nextEpoch = Math.max(
+    (freshState.unlockEpoch[playerId] ?? 0) + 1,
+    typeof existing?.epoch === "number" ? existing.epoch + 1 : 0
+  );
+  const entry: CharacterLockEntry = {
+    playerId,
+    playerName,
+    tokenId: token.id,
+    tokenName: getTokenDisplayName(token, token.name || "Unnamed token"),
+    tokenRawName: token.name || "",
+    tokenImageUrl: token.image?.url || "",
+    lockedAt: Date.now(),
+    epoch: nextEpoch,
+  };
+
+  // Clear any conflicting lock held on this exact token by another player
+  const nextLocks: Record<string, CharacterLockEntry> = { ...freshState.locks };
+  const nextUnlockedAt = { ...freshState.unlockedAt };
+  const nextUnlockEpoch = { ...freshState.unlockEpoch, [playerId]: nextEpoch };
+
+  for (const [pid, other] of Object.entries(nextLocks)) {
+    if (pid !== playerId && other.tokenId === token.id) {
+      delete nextLocks[pid];
+      nextUnlockedAt[pid] = Math.max(Date.now(), (nextUnlockedAt[pid] ?? 0) + 1, other.lockedAt);
+      nextUnlockEpoch[pid] = Math.max((nextUnlockEpoch[pid] ?? 0) + 1, (other.epoch ?? 0) + 1);
+    }
+  }
+  nextLocks[playerId] = entry;
+
+  const nextState: RoomLockState = {
+    locks: nextLocks,
+    unlockedAt: nextUnlockedAt,
+    unlockEpoch: nextUnlockEpoch,
+  };
+
+  const persisted = await persistRoomLockState(nextState);
+  if (!persisted) return freshState;
+
+  const msg: LockSyncMessage = { type: "LOCK", entry };
+  await OBR.broadcast.sendMessage(CHANNEL_LOCK_SYNC, msg, {
+    destination: "REMOTE",
+  });
+
+  return nextState;
 }
 
 export async function gmUnlockPlayer(
@@ -452,17 +542,13 @@ export async function gmPersistIncomingLock(
     const existingHasSceneToken = allSceneTokens.some(
       (tk) => tk.id === existing.tokenId
     );
-    const targetName = existing.tokenName.trim().toLowerCase();
-    const entryName = entry.tokenName.trim().toLowerCase();
-    let conflictByName = false;
-    if (!existingHasSceneToken && targetName && targetName === entryName) {
-      const byName = allSceneTokens.filter(
-        (tk) => getTokenDisplayName(tk, "").trim().toLowerCase() === targetName
-      );
-      conflictByName = byName.length === 1 && byName[0].id === entry.tokenId;
+    let conflictByFallback = false;
+    if (!existingHasSceneToken) {
+      const resolved = resolveLockedTokenOnScene(existing, allSceneTokens);
+      conflictByFallback = resolved?.id === entry.tokenId;
     }
 
-    if (conflictExact || conflictByName) {
+    if (conflictExact || conflictByFallback) {
       const nextState = await gmUnlockPlayer(entry.playerId, freshState);
       return { nextState, rejected: true };
     }
