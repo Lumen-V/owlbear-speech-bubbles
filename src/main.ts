@@ -710,20 +710,25 @@ function renderFormsUi(): void {
     }
   }
 
-  // Populate token picker with other visible image tokens on the scene
+  // Populate token picker: GMs see all map tokens; players see only tokens they uploaded themselves
+  const pickables = allSceneTokens.filter(
+    (tk) =>
+      tk.id !== token.id &&
+      (playerRole === "GM" ||
+        (tk.createdUserId === myPlayerId &&
+          tk.visible &&
+          !foggedTokenIds.has(tk.id))) &&
+      (tk.layer === "CHARACTER" || tk.layer === "MOUNT" || tk.layer === "PROP")
+  );
   const prevChoice = formsTokenSelect.value;
   formsTokenSelect.innerHTML = "";
   const placeholder = document.createElement("option");
   placeholder.value = "";
-  placeholder.textContent = tr.formsPickPlaceholder;
+  placeholder.textContent =
+    playerRole !== "GM" && pickables.length === 0
+      ? tr.formsPickEmptyOwn
+      : tr.formsPickPlaceholder;
   formsTokenSelect.appendChild(placeholder);
-
-  const pickables = allSceneTokens.filter(
-    (tk) =>
-      tk.id !== token.id &&
-      (playerRole === "GM" || (tk.visible && !foggedTokenIds.has(tk.id))) &&
-      (tk.layer === "CHARACTER" || tk.layer === "MOUNT" || tk.layer === "PROP")
-  );
   for (const tk of pickables) {
     const opt = document.createElement("option");
     opt.value = tk.id;
@@ -1967,6 +1972,14 @@ function setupDomEvents(): void {
     const token = getAllowedSpeakerToken();
     const source = allSceneTokens.find((tk) => tk.id === formsTokenSelect.value);
     if (!token || !source) return;
+    if (
+      playerRole !== "GM" &&
+      (source.createdUserId !== myPlayerId ||
+        !source.visible ||
+        foggedTokenIds.has(source.id))
+    ) {
+      return;
+    }
     const ownerKey = getFormsOwnerKey(token);
     const record = ensureFormsRecordForToken(token);
     const newForm = createFormFromToken(source, t().unnamedToken);

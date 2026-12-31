@@ -60,6 +60,7 @@ export interface Translations {
   formsPanelTitle: string;
   formsSyncMap: string;
   formsPickPlaceholder: string;
+  formsPickEmptyOwn: string;
   formsAddFromToken: string;
   formsNamePlaceholder: string;
   formsUrlPlaceholder: string;
@@ -165,6 +166,7 @@ const RU: Translations = {
   formsPanelTitle: "Формы / подмена токена",
   formsSyncMap: "Менять картинку и имя токена на карте",
   formsPickPlaceholder: "— выбрать токен с карты —",
+  formsPickEmptyOwn: "— нет загруженных вами токенов —",
   formsAddFromToken: "+ Из токена",
   formsNamePlaceholder: "Название формы (напр. Волк)",
   formsUrlPlaceholder: "https://... (ссылка на картинку)",
@@ -271,6 +273,7 @@ const EN: Translations = {
   formsPanelTitle: "Forms / Token Swap",
   formsSyncMap: "Update token image & name on the map",
   formsPickPlaceholder: "— pick a token from map —",
+  formsPickEmptyOwn: "— no tokens uploaded by you —",
   formsAddFromToken: "+ From token",
   formsNamePlaceholder: "Form name (e.g. Wolf)",
   formsUrlPlaceholder: "https://... (image URL)",

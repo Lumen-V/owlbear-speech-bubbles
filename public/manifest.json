@@ -1,6 +1,6 @@
 {
   "name": "Speech Bubbles",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "manifest_version": 1,
   "description": "Speech bubbles with hearing range, token form swap, macros, GM dialogues, fog checks, locks, and saved log.",
   "icon": "/icon.svg",
