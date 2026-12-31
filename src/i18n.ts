@@ -54,6 +54,22 @@ export interface Translations {
   lockTakenError: (name: string) => string;
   lockPersistError: string;
   lockUnlockedNotice: string;
+  formSwapBtn: string;
+  formSwapTitle: string;
+  formManageBtn: string;
+  formsPanelTitle: string;
+  formsSyncMap: string;
+  formsPickPlaceholder: string;
+  formsAddFromToken: string;
+  formsNamePlaceholder: string;
+  formsUrlPlaceholder: string;
+  formsAddUrlBtn: string;
+  formsEmptyHint: string;
+  formsSwitchedToast: (name: string) => string;
+  formsLocalOnlyNotice: string;
+  formsInvalidUrl: string;
+  formsBaseTag: string;
+  formsActiveTag: string;
   playersHeader: string;
   playersHint: string;
   playersEmpty: string;
@@ -143,6 +159,22 @@ const RU: Translations = {
     "Не удалось сохранить закрепление персонажа. Попробуйте ещё раз.",
   lockUnlockedNotice:
     "Мастер разблокировал доступ — вы можете выбрать и закрепить нового персонажа.",
+  formSwapBtn: "Форма",
+  formSwapTitle: "Переключить форму персонажа в 1 клик",
+  formManageBtn: "Формы",
+  formsPanelTitle: "Формы / подмена токена",
+  formsSyncMap: "Менять картинку и имя токена на карте",
+  formsPickPlaceholder: "— выбрать токен с карты —",
+  formsAddFromToken: "+ Из токена",
+  formsNamePlaceholder: "Название формы (напр. Волк)",
+  formsUrlPlaceholder: "https://... (ссылка на картинку)",
+  formsAddUrlBtn: "+ По ссылке",
+  formsEmptyHint: "Добавьте вторую форму с карты или по ссылке — после этого кнопка «Форма» меняет облик в 1 клик.",
+  formsSwitchedToast: (name) => `Активная форма: ${name}`,
+  formsLocalOnlyNotice: "Нет прав менять токен на карте — подменены имя и аватар в облачках.",
+  formsInvalidUrl: "Введите название и корректную http/https ссылку на картинку.",
+  formsBaseTag: "осн.",
+  formsActiveTag: "актив.",
   playersHeader: "Закреплённые персонажи",
   playersHint:
     "Игроки могут закрепить своего персонажа за собой. Разблокируйте доступ, чтобы дать игроку выбрать нового.",
@@ -233,6 +265,22 @@ const EN: Translations = {
     "Could not save character lock. Please try again.",
   lockUnlockedNotice:
     "The GM unlocked your access — you can select and lock a new character.",
+  formSwapBtn: "Form",
+  formSwapTitle: "Switch character form in 1 click",
+  formManageBtn: "Forms",
+  formsPanelTitle: "Forms / Token Swap",
+  formsSyncMap: "Update token image & name on the map",
+  formsPickPlaceholder: "— pick a token from map —",
+  formsAddFromToken: "+ From token",
+  formsNamePlaceholder: "Form name (e.g. Wolf)",
+  formsUrlPlaceholder: "https://... (image URL)",
+  formsAddUrlBtn: "+ From URL",
+  formsEmptyHint: "Add a second form from a map token or URL — then the Form button swaps it in 1 click.",
+  formsSwitchedToast: (name) => `Active form: ${name}`,
+  formsLocalOnlyNotice: "No map edit permission — swapped name & avatar in bubbles only.",
+  formsInvalidUrl: "Enter a name and a valid http/https image URL.",
+  formsBaseTag: "base",
+  formsActiveTag: "active",
   playersHeader: "Locked characters",
   playersHint:
     "Players can lock their character for the session. Unlock access to let them pick a new one.",

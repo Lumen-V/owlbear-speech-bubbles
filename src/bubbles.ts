@@ -991,6 +991,7 @@ export async function broadcastSpeechBubble(params: {
   showName: boolean;
   distance: DistanceConfig;
   allowOwnLocked?: boolean;
+  nameOverride?: string;
 }): Promise<void> {
   const [senderPlayerId, role, latestItems] = await Promise.all([
     OBR.player.getId(),
@@ -1021,7 +1022,7 @@ export async function broadcastSpeechBubble(params: {
   const payload: SpeechBroadcastPayload = {
     bubbleId: crypto.randomUUID(),
     tokenId: token.id,
-    tokenName: getTokenDisplayName(token),
+    tokenName: params.nameOverride?.trim() || getTokenDisplayName(token),
     senderPlayerId,
     rawText: params.text.trim(),
     preset: params.preset,

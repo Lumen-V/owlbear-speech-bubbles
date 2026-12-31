@@ -66,6 +66,17 @@ import {
   MacroPhrase,
   saveCustomMacros,
 } from "./macros";
+import {
+  applyFormToMapToken,
+  createBaseFormFromToken,
+  createFormFromToken,
+  createFormFromUrl,
+  getActiveForm,
+  loadTokenForms,
+  saveTokenForms,
+  TokenFormEntry,
+  TokenFormsRecord,
+} from "./tokenForms";
 
 type TabId = "chat" | "macros" | "dialogues" | "log" | "players";
 
@@ -93,6 +104,20 @@ const lockConfirmBar = document.getElementById("lock-confirm-bar") as HTMLDivEle
 const lockConfirmText = document.getElementById("lock-confirm-text") as HTMLDivElement;
 const lockConfirmBtn = document.getElementById("lock-confirm-btn") as HTMLButtonElement;
 const lockCancelBtn = document.getElementById("lock-cancel-btn") as HTMLButtonElement;
+const formSwapBtn = document.getElementById("form-swap-btn") as HTMLButtonElement;
+const formSwapText = document.getElementById("form-swap-text") as HTMLSpanElement;
+const formManageBtn = document.getElementById("form-manage-btn") as HTMLButtonElement;
+const formsPanel = document.getElementById("forms-panel") as HTMLDivElement;
+const formsPanelTitle = document.getElementById("forms-panel-title") as HTMLSpanElement;
+const formsSyncMap = document.getElementById("forms-sync-map") as HTMLInputElement;
+const formsSyncText = document.getElementById("forms-sync-text") as HTMLSpanElement;
+const formsList = document.getElementById("forms-list") as HTMLDivElement;
+const formsEmpty = document.getElementById("forms-empty") as HTMLDivElement;
+const formsTokenSelect = document.getElementById("forms-token-select") as HTMLSelectElement;
+const formsAddTokenBtn = document.getElementById("forms-add-token-btn") as HTMLButtonElement;
+const formsUrlName = document.getElementById("forms-url-name") as HTMLInputElement;
+const formsUrlInput = document.getElementById("forms-url-input") as HTMLInputElement;
+const formsAddUrlBtn = document.getElementById("forms-add-url-btn") as HTMLButtonElement;
 const lockNotice = document.getElementById("lock-notice") as HTMLDivElement;
 
 const mainTabs = document.getElementById("main-tabs") as HTMLElement;
@@ -168,6 +193,10 @@ let currentLang: Lang = getInitialLang();
 let currentTab: TabId = "chat";
 let currentArchetype: ArchetypeId = "goblins";
 let tokens: Image[] = [];
+let allSceneTokens: Image[] = [];
+let formsPanelOpen = false;
+let currentFormsRecord: TokenFormsRecord | null = null;
+let currentFormsOwnerKey = "";
 let allSceneTokenIds = new Set<string>();
 let foggedTokenIds = new Set<string>();
 let refreshTokensSeq = 0;
@@ -455,6 +484,15 @@ function applyLanguage(): void {
   lockedBadgeText.textContent = tr.lockedBadge;
   lockConfirmBtn.textContent = tr.lockConfirmBtn;
   lockCancelBtn.textContent = tr.lockCancelBtn;
+  formSwapText.textContent = tr.formSwapBtn;
+  formSwapBtn.title = tr.formSwapTitle;
+  formManageBtn.title = tr.formManageBtn;
+  formsPanelTitle.textContent = tr.formsPanelTitle;
+  formsSyncText.textContent = tr.formsSyncMap;
+  formsAddTokenBtn.textContent = tr.formsAddFromToken;
+  formsUrlName.placeholder = tr.formsNamePlaceholder;
+  formsUrlInput.placeholder = tr.formsUrlPlaceholder;
+  formsAddUrlBtn.textContent = tr.formsAddUrlBtn;
   playersHeaderText.textContent = tr.playersHeader;
   playersUnlockAllBtn.textContent = tr.playersUnlockAll;
   playersHint.textContent = tr.playersHint;
@@ -542,18 +580,234 @@ function updateSendState(): void {
   sendBtn.disabled = !sceneReady || !hasToken || !hasText;
 }
 
+function getFormsOwnerKey(token: Image | null): string {
+  if (!token) return "";
+  const myLock = getMyActiveLock();
+  return myLock ? myLock.tokenId : token.id;
+}
+
+function loadCurrentFormsRecord(): TokenFormsRecord | null {
+  const token = getAllowedSpeakerToken();
+  const ownerKey = getFormsOwnerKey(token);
+  if (!obrInitialized || !ownerKey) {
+    currentFormsOwnerKey = "";
+    currentFormsRecord = null;
+    return null;
+  }
+  if (ownerKey !== currentFormsOwnerKey) {
+    currentFormsOwnerKey = ownerKey;
+    currentFormsRecord = loadTokenForms(OBR.room.id, ownerKey);
+  }
+  return currentFormsRecord;
+}
+
+function getEffectiveSpeakerName(token: Image): string {
+  const activeToken = getAllowedSpeakerToken();
+  if (activeToken && activeToken.id === token.id) {
+    const rec = loadCurrentFormsRecord();
+    const activeForm = getActiveForm(rec);
+    if (activeForm && activeForm.name.trim()) {
+      return activeForm.name.trim();
+    }
+  }
+  return getTokenDisplayName(token, t().unnamedToken);
+}
+
+function renderFormsUi(): void {
+  const tr = t();
+  const token = getAllowedSpeakerToken();
+  const showButtons = Boolean(sceneReady && token);
+  formSwapBtn.classList.toggle("hidden", !showButtons);
+  formManageBtn.classList.toggle("hidden", !showButtons);
+
+  if (!showButtons || !token) {
+    formsPanelOpen = false;
+    formsPanel.classList.add("hidden");
+    return;
+  }
+
+  const record = loadCurrentFormsRecord();
+  const formCount = record?.forms.length ?? 0;
+  formSwapBtn.classList.toggle("has-forms", formCount >= 2);
+  formSwapBtn.title = tr.formSwapTitle;
+  formManageBtn.title = tr.formManageBtn;
+  formsPanel.classList.toggle("hidden", !formsPanelOpen);
+  if (!formsPanelOpen) return;
+
+  formsSyncMap.checked = record?.syncOnMap ?? true;
+  formsList.innerHTML = "";
+
+  if (!record || record.forms.length === 0) {
+    formsEmpty.textContent = tr.formsEmptyHint;
+    formsEmpty.classList.remove("hidden");
+  } else {
+    formsEmpty.classList.add("hidden");
+    for (const form of record.forms) {
+      const chip = document.createElement("div");
+      const isActive = form.id === record.activeFormId;
+      chip.className = `form-chip ${isActive ? "active" : ""}`;
+
+      const pickBtn = document.createElement("button");
+      pickBtn.type = "button";
+      pickBtn.className = `form-chip ${isActive ? "active" : ""}`;
+      pickBtn.style.border = "0";
+      pickBtn.style.background = "transparent";
+      pickBtn.style.padding = "0";
+      pickBtn.title = form.name;
+
+      const img = document.createElement("img");
+      img.className = "form-chip-img";
+      img.src = form.image.url;
+      img.alt = form.name;
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "form-chip-name";
+      nameEl.textContent = form.name;
+
+      pickBtn.append(img, nameEl);
+      if (form.isBase) {
+        const tag = document.createElement("span");
+        tag.className = "form-chip-tag";
+        tag.textContent = tr.formsBaseTag;
+        pickBtn.appendChild(tag);
+      }
+      if (isActive) {
+        const tag = document.createElement("span");
+        tag.className = "form-chip-tag";
+        tag.textContent = tr.formsActiveTag;
+        pickBtn.appendChild(tag);
+      }
+      pickBtn.addEventListener("click", () => {
+        void switchToForm(token, form);
+      });
+
+      chip.appendChild(pickBtn);
+
+      if (!form.isBase && record.forms.length > 1) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "form-chip-del";
+        del.textContent = "×";
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const nextForms = record.forms.filter((f) => f.id !== form.id);
+          const nextActive =
+            record.activeFormId === form.id ? nextForms[0].id : record.activeFormId;
+          const nextRec: TokenFormsRecord = {
+            ...record,
+            activeFormId: nextActive,
+            forms: nextForms.length <= 1 ? [] : nextForms,
+          };
+          currentFormsRecord = nextRec.forms.length === 0 ? null : nextRec;
+          saveTokenForms(OBR.room.id, currentFormsOwnerKey, currentFormsRecord);
+          updateAvatar();
+          renderFormsUi();
+        });
+        chip.appendChild(del);
+      }
+
+      formsList.appendChild(chip);
+    }
+  }
+
+  // Populate token picker with other visible image tokens on the scene
+  const prevChoice = formsTokenSelect.value;
+  formsTokenSelect.innerHTML = "";
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = tr.formsPickPlaceholder;
+  formsTokenSelect.appendChild(placeholder);
+
+  const pickables = allSceneTokens.filter(
+    (tk) =>
+      tk.id !== token.id &&
+      (playerRole === "GM" || (tk.visible && !foggedTokenIds.has(tk.id))) &&
+      (tk.layer === "CHARACTER" || tk.layer === "MOUNT" || tk.layer === "PROP")
+  );
+  for (const tk of pickables) {
+    const opt = document.createElement("option");
+    opt.value = tk.id;
+    opt.textContent = `${getTokenDisplayName(tk, tr.unnamedToken)} (#${tk.id.slice(0, 4)})`;
+    formsTokenSelect.appendChild(opt);
+  }
+  if (prevChoice && pickables.some((tk) => tk.id === prevChoice)) {
+    formsTokenSelect.value = prevChoice;
+  }
+  formsAddTokenBtn.disabled = !formsTokenSelect.value;
+}
+
+async function switchToForm(token: Image, form: TokenFormEntry): Promise<void> {
+  const ownerKey = getFormsOwnerKey(token);
+  const record = loadCurrentFormsRecord();
+  if (!record || !ownerKey) return;
+
+  const updated: TokenFormsRecord = {
+    ...record,
+    activeFormId: form.id,
+  };
+  currentFormsRecord = updated;
+  currentFormsOwnerKey = ownerKey;
+  saveTokenForms(OBR.room.id, ownerKey, updated);
+
+  if (updated.syncOnMap) {
+    const ok = await applyFormToMapToken(token.id, form);
+    if (!ok) {
+      showTransientLockNotice(t().formsLocalOnlyNotice, false);
+    }
+  }
+
+  // If this token is locked to the current player, refresh the lock's fallback metadata too
+  if (
+    playerRole !== "GM" &&
+    localMyLock &&
+    localMyLock.playerId === myPlayerId &&
+    getMyActiveLock()
+  ) {
+    const updatedLock: CharacterLockEntry = {
+      ...localMyLock,
+      tokenName: form.name,
+      tokenRawName: form.name,
+      tokenImageUrl: form.image.url,
+    };
+    localMyLock = updatedLock;
+    saveLocalLock(OBR.room.id, updatedLock);
+  }
+
+  updateAvatar();
+  renderFormsUi();
+  showTransientLockNotice(t().formsSwitchedToast(form.name), false);
+}
+
+function ensureFormsRecordForToken(token: Image): TokenFormsRecord {
+  const existing = loadCurrentFormsRecord();
+  if (existing && existing.forms.length > 0) return existing;
+  const base = createBaseFormFromToken(token, t().unnamedToken);
+  return {
+    activeFormId: base.id,
+    syncOnMap: formsSyncMap.checked,
+    forms: [base],
+  };
+}
+
 function updateAvatar(): void {
   const token = tokens.find((tk) => tk.id === selectedTokenId);
   avatarWrap.innerHTML = "";
   if (!token) {
     avatarWrap.textContent = "?";
+    renderFormsUi();
     return;
   }
 
+  const activeForm =
+    getAllowedSpeakerToken()?.id === token.id
+      ? getActiveForm(loadCurrentFormsRecord())
+      : null;
+
   const img = document.createElement("img");
-  img.src = token.image.url;
-  img.alt = getTokenDisplayName(token, t().unnamedToken);
+  img.src = activeForm?.image.url ?? token.image.url;
+  img.alt = activeForm?.name ?? getTokenDisplayName(token, t().unnamedToken);
   avatarWrap.appendChild(img);
+  renderFormsUi();
 }
 
 function updateSelectionHint(): void {
@@ -1019,6 +1273,7 @@ function renderMacros(): void {
           maxCells: range.max,
         },
         allowOwnLocked: Boolean(getMyActiveLock()),
+        nameOverride: getEffectiveSpeakerName(token),
       });
     });
 
@@ -1287,6 +1542,7 @@ async function refreshTokens(): Promise<void> {
   if (seq !== refreshTokensSeq) return;
 
   const allImages = allItems.filter(isImage);
+  allSceneTokens = allImages;
   allSceneTokenIds = new Set(allImages.map((item) => item.id));
   const myLock = getMyActiveLock();
   const hasExactLockedOnScene = Boolean(
@@ -1449,6 +1705,7 @@ async function handleSend(): Promise<void> {
       showName: showNameCheckbox.checked,
       distance: getDistanceConfigForStyle(selectedStyle),
       allowOwnLocked: Boolean(getMyActiveLock()),
+      nameOverride: getEffectiveSpeakerName(token),
     });
     messageInput.value = "";
     lastTypingSentAt = 0;
@@ -1669,6 +1926,89 @@ function setupDomEvents(): void {
       renderTokenOptions();
       renderPlayersPanel();
     });
+  });
+
+  // One-click token form swap & manager events
+  formSwapBtn.addEventListener("click", () => {
+    const token = getAllowedSpeakerToken();
+    if (!token || !sceneReady) return;
+    const record = loadCurrentFormsRecord();
+    if (!record || record.forms.length < 2) {
+      formsPanelOpen = !formsPanelOpen;
+      renderFormsUi();
+      return;
+    }
+    const idx = record.forms.findIndex((f) => f.id === record.activeFormId);
+    const nextForm = record.forms[(idx + 1) % record.forms.length];
+    void switchToForm(token, nextForm);
+  });
+
+  formManageBtn.addEventListener("click", () => {
+    formsPanelOpen = !formsPanelOpen;
+    renderFormsUi();
+  });
+
+  formsSyncMap.addEventListener("change", () => {
+    const token = getAllowedSpeakerToken();
+    const ownerKey = getFormsOwnerKey(token);
+    if (!ownerKey || !currentFormsRecord) return;
+    currentFormsRecord = {
+      ...currentFormsRecord,
+      syncOnMap: formsSyncMap.checked,
+    };
+    saveTokenForms(OBR.room.id, ownerKey, currentFormsRecord);
+  });
+
+  formsTokenSelect.addEventListener("change", () => {
+    formsAddTokenBtn.disabled = !formsTokenSelect.value;
+  });
+
+  formsAddTokenBtn.addEventListener("click", () => {
+    const token = getAllowedSpeakerToken();
+    const source = allSceneTokens.find((tk) => tk.id === formsTokenSelect.value);
+    if (!token || !source) return;
+    const ownerKey = getFormsOwnerKey(token);
+    const record = ensureFormsRecordForToken(token);
+    const newForm = createFormFromToken(source, t().unnamedToken);
+    const nextRec: TokenFormsRecord = {
+      ...record,
+      forms: [...record.forms, newForm],
+    };
+    currentFormsOwnerKey = ownerKey;
+    currentFormsRecord = nextRec;
+    saveTokenForms(OBR.room.id, ownerKey, nextRec);
+    formsTokenSelect.value = "";
+    renderFormsUi();
+  });
+
+  formsAddUrlBtn.addEventListener("click", () => {
+    const token = getAllowedSpeakerToken();
+    if (!token) return;
+    const name = formsUrlName.value.trim();
+    const url = formsUrlInput.value.trim();
+    formsAddUrlBtn.disabled = true;
+    void createFormFromUrl(name, url, token)
+      .then((newForm) => {
+        if (!newForm) {
+          showTransientLockNotice(t().formsInvalidUrl, true);
+          return;
+        }
+        const ownerKey = getFormsOwnerKey(token);
+        const record = ensureFormsRecordForToken(token);
+        const nextRec: TokenFormsRecord = {
+          ...record,
+          forms: [...record.forms, newForm],
+        };
+        currentFormsOwnerKey = ownerKey;
+        currentFormsRecord = nextRec;
+        saveTokenForms(OBR.room.id, ownerKey, nextRec);
+        formsUrlName.value = "";
+        formsUrlInput.value = "";
+        renderFormsUi();
+      })
+      .finally(() => {
+        formsAddUrlBtn.disabled = false;
+      });
   });
 
   listenerSelect.addEventListener("change", () => {

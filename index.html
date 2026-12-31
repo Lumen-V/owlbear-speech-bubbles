@@ -34,21 +34,57 @@
             <select id="character-select" aria-label="Character"></select>
             <div class="char-meta-row">
               <span class="hint" id="selection-hint">Можно также кликнуть токен на карте</span>
-              <button type="button" id="lock-char-btn" class="lock-btn hidden">
-                <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="4" y="11" width="16" height="10" rx="2" />
-                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                </svg>
-                <span id="lock-char-text">Закрепить</span>
-              </button>
-              <span id="locked-badge" class="locked-badge hidden">
-                <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="4" y="11" width="16" height="10" rx="2" />
-                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                </svg>
-                <span id="locked-badge-text">Закреплён</span>
-              </span>
+              <div class="char-meta-btns">
+                <button type="button" id="form-swap-btn" class="form-btn hidden" title="Переключить форму персонажа в 1 клик">
+                  <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 2l4 4-4 4" />
+                    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                    <path d="M7 22l-4-4 4-4" />
+                    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                  </svg>
+                  <span id="form-swap-text">Форма</span>
+                </button>
+                <button type="button" id="form-manage-btn" class="form-btn icon-only hidden" title="Формы">
+                  <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                <button type="button" id="lock-char-btn" class="lock-btn hidden">
+                  <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="4" y="11" width="16" height="10" rx="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                  <span id="lock-char-text">Закрепить</span>
+                </button>
+                <span id="locked-badge" class="locked-badge hidden">
+                  <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="4" y="11" width="16" height="10" rx="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                  <span id="locked-badge-text">Закреплён</span>
+                </span>
+              </div>
             </div>
+          </div>
+        </div>
+        <div id="forms-panel" class="forms-panel hidden">
+          <div class="forms-panel-header">
+            <span id="forms-panel-title">Формы / подмена токена</span>
+            <label class="forms-sync-toggle">
+              <input type="checkbox" id="forms-sync-map" checked />
+              <span id="forms-sync-text">Менять картинку и имя токена на карте</span>
+            </label>
+          </div>
+          <div id="forms-list" class="forms-list"></div>
+          <div id="forms-empty" class="forms-empty hidden"></div>
+          <div class="forms-add-row">
+            <select id="forms-token-select"></select>
+            <button type="button" id="forms-add-token-btn" class="mini-action-btn primary">+ Из токена</button>
+          </div>
+          <div class="forms-add-url">
+            <input type="text" id="forms-url-name" maxlength="60" placeholder="Название формы" />
+            <input type="url" id="forms-url-input" placeholder="https://..." />
+            <button type="button" id="forms-add-url-btn" class="mini-action-btn">+ По ссылке</button>
           </div>
         </div>
         <div id="lock-confirm-bar" class="lock-confirm-bar hidden">
